@@ -1,0 +1,2805 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vec3D Studio — PNG → Vector → AI Recipe → 3D</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #121721;
+      --panel-2: #181f2c;
+      --panel-3: #1e2636;
+      --border: #252f42;
+      --border-hi: #34435d;
+      --text: #e6ecf5;
+      --text-muted: #8b98ae;
+      --text-dim: #5d6a82;
+      --accent: #4f8cff;
+      --accent-hi: #6da0ff;
+      --accent-soft: rgba(79, 140, 255, 0.14);
+      --ok: #2dd4bf;
+      --ok-soft: rgba(45, 212, 191, 0.13);
+      --warn: #fbbf24;
+      --err: #f87171;
+      --radius: 10px;
+      --radius-sm: 7px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 13px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Layout */
+    .app {
+      display: grid;
+      grid-template-rows: 54px 1fr;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+      z-index: 20;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .brand-icon {
+      width: 30px; height: 30px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #4f8cff, #2dd4bf);
+      display: grid; place-items: center;
+      font-weight: 800; font-size: 13px; color: #08111f;
+      flex-shrink: 0;
+    }
+    .brand-title { font-weight: 700; font-size: 14px; letter-spacing: -0.01em; }
+    .brand-sub { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+
+    .token-pill {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      white-space: nowrap;
+    }
+    .token-pill .save-badge {
+      background: var(--ok-soft);
+      color: var(--ok);
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+    .token-pill strong { font-family: var(--mono); color: var(--text); }
+    .token-pill span.muted { color: var(--text-muted); }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 300px 1fr 350px;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    @media (max-width: 1100px) {
+      .workspace { grid-template-columns: 270px 1fr 310px; }
+      .brand-sub { display: none; }
+    }
+    @media (max-width: 860px) {
+      html, body { overflow: auto; }
+      .app { height: auto; min-height: 100vh; }
+      .workspace { grid-template-columns: 1fr; }
+      .viewport { height: 420px; order: -1; }
+      .token-pill { display: none; }
+    }
+
+    /* Sidebars */
+    .sidebar {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow-y: auto;
+    }
+    .sidebar.right {
+      border-right: none;
+      border-left: 1px solid var(--border);
+    }
+
+    .sidebar::-webkit-scrollbar, .code-box::-webkit-scrollbar { width: 7px; height: 7px; }
+    .sidebar::-webkit-scrollbar-thumb, .code-box::-webkit-scrollbar-thumb {
+      background: #2b364b; border-radius: 4px;
+    }
+
+    .section {
+      padding: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .section-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+    .step-num {
+      display: inline-grid;
+      place-items: center;
+      width: 18px; height: 18px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent-hi);
+      font-size: 10px;
+      font-weight: 800;
+      margin-right: 6px;
+    }
+
+    /* Buttons */
+    button, .btn {
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 7px 11px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.14s, border-color 0.14s, transform 0.08s;
+    }
+    button:hover { background: var(--panel-3); border-color: var(--border-hi); }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.primary:hover { background: var(--accent-hi); border-color: var(--accent-hi); }
+    button.ok {
+      background: var(--ok-soft);
+      border-color: rgba(45, 212, 191, 0.35);
+      color: var(--ok);
+    }
+    button.ok:hover { background: rgba(45, 212, 191, 0.22); }
+    button.sm { padding: 5px 8px; font-size: 11px; }
+    button.full { width: 100%; }
+    button.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-hi);
+    }
+
+    /* Inputs */
+    input[type="text"], input[type="password"], select, textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 7px 9px;
+      font-family: var(--sans);
+      font-size: 12px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input[type="text"]:focus, input[type="password"]:focus, select:focus, textarea:focus {
+      border-color: var(--accent);
+    }
+    textarea.code-box {
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.48;
+      resize: vertical;
+      min-height: 160px;
+    }
+    label.field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-bottom: 9px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    label.field-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .slider-wrap { margin-bottom: 9px; }
+    .slider-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+    }
+    .slider-head .val { font-family: var(--mono); color: var(--text); font-size: 11px; }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+      height: 5px;
+    }
+    input[type="checkbox"] { accent-color: var(--accent); cursor: pointer; width: 14px; height: 14px; }
+
+    /* Dropzone */
+    .dropzone {
+      border: 1.5px dashed var(--border-hi);
+      border-radius: var(--radius);
+      padding: 14px 10px;
+      text-align: center;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.015);
+      transition: all 0.16s;
+    }
+    .dropzone:hover, .dropzone.drag {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .dropzone .dz-main { font-weight: 600; font-size: 12.5px; color: var(--text); margin-bottom: 3px; }
+    .dropzone .dz-sub { font-size: 11px; color: var(--text-muted); }
+
+    .samples {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .sample-btn {
+      flex-direction: column;
+      padding: 6px 4px;
+      font-size: 10.5px;
+      gap: 4px;
+      background: var(--panel-2);
+    }
+    .sample-btn img { width: 34px; height: 34px; border-radius: 5px; object-fit: contain; }
+
+    /* Preview Box */
+    .preview-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+    .preview-tabs button { flex: 1; padding: 4px 6px; font-size: 11px; }
+    .preview-stage {
+      aspect-ratio: 1 / 1;
+      width: 100%;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background-image:
+        linear-gradient(45deg, #161b26 25%, transparent 25%),
+        linear-gradient(-45deg, #161b26 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #161b26 75%),
+        linear-gradient(-45deg, transparent 75%, #161b26 75%);
+      background-size: 14px 14px;
+      background-position: 0 0, 0 7px, 7px -7px, -7px 0;
+      background-color: #10141d;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+      padding: 8px;
+    }
+    .preview-stage img, .preview-stage svg {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    .preview-split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      width: 100%;
+      height: 100%;
+      align-items: center;
+      justify-items: center;
+    }
+    .preview-badge {
+      position: absolute;
+      bottom: 6px; right: 6px;
+      background: rgba(11, 14, 20, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 2px 6px;
+      font-size: 10px;
+      font-family: var(--mono);
+      color: var(--text-muted);
+    }
+
+    /* Segmented toggle */
+    .seg {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      background: var(--bg);
+      padding: 3px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      margin-bottom: 10px;
+    }
+    .seg button {
+      border: none;
+      background: transparent;
+      padding: 5px 6px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .seg button.active {
+      background: var(--panel-3);
+      color: var(--text);
+    }
+
+    /* Center Viewport */
+    .viewport {
+      position: relative;
+      background: radial-gradient(circle at 50% 42%, #1d2536 0%, #0d1119 72%);
+      overflow: hidden;
+      min-height: 0;
+    }
+    .viewport.light-bg {
+      background: radial-gradient(circle at 50% 40%, #f1f5f9 0%, #cbd5e1 85%);
+    }
+    #canvas-container { width: 100%; height: 100%; display: block; }
+
+    .vp-hud-left {
+      position: absolute;
+      left: 12px; bottom: 12px;
+      background: rgba(12, 16, 24, 0.78);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 11px;
+      display: flex;
+      gap: 14px;
+      font-size: 11px;
+      pointer-events: none;
+    }
+    .vp-stat span { color: var(--text-muted); display: block; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.05em; }
+    .vp-stat strong { font-family: var(--mono); color: var(--text); font-size: 12px; }
+
+    .vp-hud-right {
+      position: absolute;
+      right: 12px; bottom: 12px;
+      display: flex;
+      gap: 5px;
+      background: rgba(12, 16, 24, 0.78);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px;
+    }
+    .vp-hud-right button { padding: 5px 8px; font-size: 11px; background: transparent; border-color: transparent; }
+    .vp-hud-right button:hover { background: var(--panel-3); border-color: var(--border); }
+    .vp-hud-right button.active { background: var(--accent-soft); color: var(--accent-hi); border-color: rgba(79,140,255,0.4); }
+
+    .vp-hint {
+      position: absolute;
+      top: 12px; left: 12px;
+      background: rgba(12, 16, 24, 0.65);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-size: 11px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .toast {
+      position: absolute;
+      top: 14px; left: 50%;
+      transform: translateX(-50%) translateY(-14px);
+      background: rgba(18, 23, 33, 0.94);
+      border: 1px solid var(--border-hi);
+      color: var(--text);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 50;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+      white-space: nowrap;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .toast.ok { border-color: rgba(45, 212, 191, 0.5); color: var(--ok); }
+    .toast.err { border-color: rgba(248, 113, 113, 0.5); color: var(--err); }
+
+    /* Right Panel Tabs */
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+    .tab-btn {
+      border: none;
+      border-radius: 0;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      padding: 11px 6px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .tab-btn:hover { background: rgba(255,255,255,0.02); color: var(--text); }
+    .tab-btn.active {
+      color: var(--accent-hi);
+      border-bottom-color: var(--accent);
+      background: var(--panel);
+    }
+    .tab-pane { display: none; flex: 1; flex-direction: column; }
+    .tab-pane.active { display: flex; }
+
+    /* Chips */
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 9px;
+    }
+    .chip {
+      font-size: 10.5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+    .chip:hover { color: var(--text); border-color: var(--border-hi); }
+    .chip.active { background: var(--accent-soft); color: var(--accent-hi); border-color: var(--accent); }
+
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+    .status-msg {
+      font-size: 11px;
+      margin-top: 6px;
+      line-height: 1.4;
+      color: var(--text-muted);
+    }
+    .status-msg.err { color: var(--err); }
+    .status-msg.ok { color: var(--ok); }
+
+    /* Layer Cards */
+    .layer-list { display: flex; flex-direction: column; gap: 6px; }
+    .layer-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      transition: border-color 0.14s;
+    }
+    .layer-card.selected { border-color: var(--accent); }
+    .layer-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 9px;
+      cursor: pointer;
+    }
+    .layer-swatch {
+      width: 18px; height: 18px;
+      border-radius: 4px;
+      border: 1px solid rgba(255,255,255,0.22);
+      flex-shrink: 0;
+    }
+    .layer-meta { flex: 1; min-width: 0; }
+    .layer-name { font-weight: 600; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .layer-sub { font-size: 10px; font-family: var(--mono); color: var(--text-muted); }
+    .layer-body {
+      display: none;
+      padding: 10px;
+      border-top: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .layer-card.open .layer-body { display: block; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    input[type="color"] {
+      width: 100%; height: 28px; padding: 2px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      cursor: pointer;
+    }
+
+    .savings-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .bar-track {
+      height: 8px;
+      background: var(--bg);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 6px 0 3px;
+      border: 1px solid var(--border);
+    }
+    .bar-fill-obj { height: 100%; background: linear-gradient(90deg, #f87171, #fb923c); width: 100%; }
+    .bar-fill-rec { height: 100%; background: linear-gradient(90deg, #2dd4bf, #4f8cff); min-width: 3px; transition: width 0.3s; }
+    .savings-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-muted); }
+    .savings-row strong { font-family: var(--mono); color: var(--text); }
+
+    .spinner {
+      width: 13px; height: 13px;
+      border: 2px solid rgba(255,255,255,0.25);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.65s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .hidden { display: none !important; }
+    .note-box {
+      font-size: 11px;
+      color: var(--text-muted);
+      background: rgba(79, 140, 255, 0.06);
+      border: 1px solid rgba(79, 140, 255, 0.18);
+      border-radius: var(--radius-sm);
+      padding: 7px 9px;
+      line-height: 1.45;
+      margin-bottom: 9px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">3D</div>
+        <div>
+          <div class="brand-title">Vec3D Studio</div>
+          <div class="brand-sub">PNG → Vector SVG → AI Recipe → 3D Mesh</div>
+        </div>
+      </div>
+
+      <div class="token-pill" id="header-token-pill" title="Compare LLM recipe tokens vs raw 3D OBJ text tokens">
+        <span class="muted">Recipe:</span>
+        <strong id="pill-recipe-tok">0 tok</strong>
+        <span class="muted">vs Raw OBJ:</span>
+        <strong id="pill-obj-tok">0 tok</strong>
+        <span class="save-badge" id="pill-savings">0% saved</span>
+      </div>
+
+      <div class="top-actions">
+        <button id="btn-export-svg" title="Download labeled SVG with path IDs">Export SVG</button>
+        <button id="btn-export-obj" title="Download raw OBJ mesh">Export OBJ</button>
+        <button id="btn-export-glb" class="primary" title="Download binary GLB 3D model">Export GLB</button>
+      </div>
+    </header>
+
+    <!-- Main 3-Column Workspace -->
+    <div class="workspace">
+      <!-- LEFT PANEL: Image Input & Vectorization -->
+      <aside class="sidebar">
+        <div class="section">
+          <div class="section-title">
+            <span><span class="step-num">1</span>Input Image or SVG</span>
+          </div>
+          <div class="dropzone" id="dropzone">
+            <div class="dz-main">Drop PNG, JPG, WebP, or SVG</div>
+            <div class="dz-sub">or click to browse from your device</div>
+            <input type="file" id="file-input" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" class="hidden" />
+          </div>
+          <div class="samples">
+            <button class="sample-btn" data-sample="shield" title="Load Shield Badge sample">
+              <img id="thumb-shield" alt="Shield sample" />
+              <span>Shield</span>
+            </button>
+            <button class="sample-btn" data-sample="rocket" title="Load Rocket Icon sample">
+              <img id="thumb-rocket" alt="Rocket sample" />
+              <span>Rocket</span>
+            </button>
+            <button class="sample-btn" data-sample="crest" title="Load Sun Crest sample">
+              <img id="thumb-crest" alt="Crest sample" />
+              <span>Sun Crest</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="section" id="vector-controls">
+          <div class="section-title">
+            <span><span class="step-num">2</span>Vectorize Settings</span>
+            <span id="vec-time" style="font-family:var(--mono);font-size:10px;color:var(--ok);"></span>
+          </div>
+
+          <div class="seg">
+            <button id="mode-stacked" class="active" title="Fills interior areas behind inner details for solid layered pins/logos">Solid Stacked</button>
+            <button id="mode-cutout" title="Each color stays as a separate cutout puzzle piece">Cutout Layers</button>
+          </div>
+
+          <div class="slider-wrap">
+            <div class="slider-head"><span>Max Colors</span><span class="val" id="val-colors">5</span></div>
+            <input type="range" id="opt-colors" min="2" max="12" value="5" />
+          </div>
+          <div class="slider-wrap">
+            <div class="slider-head"><span>Detail Resolution</span><span class="val" id="val-res">144 px</span></div>
+            <input type="range" id="opt-res" min="72" max="220" step="8" value="144" />
+          </div>
+          <div class="slider-wrap">
+            <div class="slider-head"><span>Curve Smoothing</span><span class="val" id="val-smooth">2</span></div>
+            <input type="range" id="opt-smooth" min="0" max="3" value="2" />
+          </div>
+          <div class="slider-wrap">
+            <div class="slider-head"><span>Noise Filter (Min Area)</span><span class="val" id="val-minarea">14 px</span></div>
+            <input type="range" id="opt-minarea" min="4" max="80" step="2" value="14" />
+          </div>
+
+          <label class="field-row">
+            <span>Auto-Remove Outer Background</span>
+            <input type="checkbox" id="opt-removebg" checked />
+          </label>
+          <div class="slider-wrap" id="bg-tol-wrap">
+            <div class="slider-head"><span>Background Tolerance</span><span class="val" id="val-bgtol">36</span></div>
+            <input type="range" id="opt-bgtol" min="10" max="90" value="36" />
+          </div>
+
+          <button id="btn-revectorize" class="full">Re-Vectorize Image</button>
+        </div>
+
+        <div class="section">
+          <div class="section-title">
+            <span>2D Preview</span>
+            <span id="layer-count-lbl" style="font-family:var(--mono);font-size:10px;color:var(--text-muted);">0 layers</span>
+          </div>
+          <div class="preview-tabs">
+            <button id="prev-svg" class="active">Vector SVG</button>
+            <button id="prev-orig">Original</button>
+            <button id="prev-split">Split</button>
+          </div>
+          <div class="preview-stage" id="preview-stage">
+            <span style="color:var(--text-dim);font-size:11px;">No image loaded</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- CENTER VIEWPORT: Three.js 3D Preview -->
+      <main class="viewport" id="viewport">
+        <div id="canvas-container"></div>
+        <div class="vp-hint">Drag to orbit · Scroll to zoom · Click any layer to edit</div>
+        <div class="toast" id="toast"></div>
+
+        <div class="vp-hud-left">
+          <div class="vp-stat"><span>Layers</span><strong id="hud-layers">0</strong></div>
+          <div class="vp-stat"><span>Vertices</span><strong id="hud-verts">0</strong></div>
+          <div class="vp-stat"><span>Triangles</span><strong id="hud-tris">0</strong></div>
+          <div class="vp-stat"><span>Recipe Tokens</span><strong id="hud-rtok" style="color:var(--ok);">0</strong></div>
+        </div>
+
+        <div class="vp-hud-right">
+          <button id="vp-autorotate" title="Toggle turntable rotation">Rotate</button>
+          <button id="vp-wireframe" title="Toggle wireframe overlay">Wire</button>
+          <button id="vp-grid" class="active" title="Toggle floor grid">Grid</button>
+          <button id="vp-theme" title="Toggle dark/light backdrop">Light BG</button>
+          <button id="vp-reset" title="Reset camera view">Reset</button>
+        </div>
+      </main>
+
+      <!-- RIGHT PANEL: AI Recipe / Layer Inspector / Inspect Code -->
+      <aside class="sidebar right">
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="ai">3. AI Recipe</button>
+          <button class="tab-btn" data-tab="layers">Layers</button>
+          <button class="tab-btn" data-tab="inspect">Inspect</button>
+        </div>
+
+        <!-- TAB 1: AI RECIPE -->
+        <div class="tab-pane active" id="tab-ai">
+          <div class="section">
+            <div class="section-title">
+              <span>AI Orchestrator</span>
+              <button class="sm" id="btn-auto-depth" title="Apply instant heuristic depth & bevels without an API key">Smart Auto</button>
+            </div>
+
+            <label class="field">
+              <span>Mode / Provider</span>
+              <select id="ai-provider">
+                <option value="manual">Copy / Paste Prompt (Free, No API Key)</option>
+                <option value="gemini">Google Gemini API (Vision)</option>
+                <option value="openai">OpenAI API (Vision)</option>
+                <option value="anthropic">Anthropic Claude API (Vision)</option>
+                <option value="custom">Custom OpenAI-Compatible Endpoint</option>
+              </select>
+            </label>
+
+            <div id="api-config" class="hidden">
+              <label class="field" id="custom-url-wrap">
+                <span>Endpoint URL</span>
+                <input type="text" id="ai-base-url" placeholder="https://api.openai.com/v1/chat/completions" />
+              </label>
+              <label class="field">
+                <span>Model</span>
+                <input type="text" id="ai-model" />
+              </label>
+              <label class="field">
+                <span>API Key (stored only in this browser)</span>
+                <input type="password" id="ai-key" placeholder="Paste API key..." autocomplete="off" />
+              </label>
+            </div>
+
+            <div class="section-title" style="margin-top:6px;"><span>3D Style Preset</span></div>
+            <div class="chips" id="style-chips">
+              <span class="chip active" data-style="Enamel pin / layered badge with crisp bevels and glossy highlights">Pin / Badge</span>
+              <span class="chip" data-style="Puffy inflated 3D sticker icon with soft rounded pillow volume">Puffy Icon</span>
+              <span class="chip" data-style="Precision metallic coin / medallion with sharp chamfered edges">Metal Coin</span>
+              <span class="chip" data-style="Clean architectural mechanical CAD plaque with flat layered extrusions">CAD Plaque</span>
+            </div>
+
+            <label class="field">
+              <span>Extra Instructions for AI (optional)</span>
+              <input type="text" id="ai-notes" placeholder="e.g. Make the gold rim shiny metallic and elevated" />
+            </label>
+
+            <div id="manual-actions">
+              <div class="note-box">
+                <strong>Zero-cost workflow:</strong> Click <em>Copy Prompt</em>, paste it + your image into ChatGPT / Claude / Gemini, then paste the JSON reply below and hit <em>Apply Recipe JSON</em>.
+              </div>
+              <div class="btn-row">
+                <button id="btn-copy-prompt" class="primary">Copy Prompt</button>
+                <button id="btn-dl-png-ref">Save Ref PNG</button>
+              </div>
+            </div>
+
+            <div id="api-actions" class="hidden">
+              <button id="btn-call-ai" class="primary full">Generate 3D Recipe with AI</button>
+            </div>
+
+            <div class="status-msg" id="ai-status"></div>
+          </div>
+
+          <div class="section" style="flex:1;display:flex;flex-direction:column;">
+            <div class="section-title">
+              <span>Recipe JSON</span>
+              <span id="recipe-tok-label" style="font-family:var(--mono);font-size:10px;color:var(--ok);">0 tokens</span>
+            </div>
+            <textarea id="recipe-json" class="code-box" spellcheck="false" style="flex:1;min-height:200px;"></textarea>
+            <div class="btn-row" style="margin-top:8px;margin-bottom:0;">
+              <button id="btn-apply-recipe" class="ok">Apply Recipe JSON</button>
+              <button id="btn-copy-recipe">Copy JSON</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: LAYERS -->
+        <div class="tab-pane" id="tab-layers">
+          <div class="section" style="border-bottom:none;">
+            <div class="section-title">
+              <span>Layer Parameters</span>
+              <div style="display:flex;gap:4px;">
+                <button class="sm" id="btn-show-all">Show All</button>
+                <button class="sm" id="btn-expand-toggle">Collapse</button>
+              </div>
+            </div>
+            <div class="layer-list" id="layer-list"></div>
+          </div>
+        </div>
+
+        <!-- TAB 3: INSPECT -->
+        <div class="tab-pane" id="tab-inspect">
+          <div class="section" style="flex:1;display:flex;flex-direction:column;">
+            <div class="savings-card">
+              <div class="savings-row"><span>Compact AI Recipe</span><strong id="ins-rec-tok" style="color:var(--ok);">0 tokens</strong></div>
+              <div class="bar-track"><div class="bar-fill-rec" id="bar-rec" style="width:2%;"></div></div>
+              <div class="savings-row" style="margin-top:6px;"><span>Raw Exported OBJ Mesh</span><strong id="ins-obj-tok" style="color:var(--err);">0 tokens</strong></div>
+              <div class="bar-track"><div class="bar-fill-obj"></div></div>
+              <div class="savings-row" style="margin-top:6px;">
+                <span>Token Reduction</span>
+                <strong id="ins-save-pct" style="color:var(--ok);">0%</strong>
+              </div>
+              <div class="savings-row" style="margin-top:4px;font-size:10.5px;">
+                <span>Input Manifest Sent to AI</span>
+                <strong id="ins-man-tok">0 tokens</strong>
+              </div>
+            </div>
+
+            <div class="preview-tabs">
+              <button id="ins-btn-manifest" class="active">Manifest</button>
+              <button id="ins-btn-prompt">Prompt</button>
+              <button id="ins-btn-svg">SVG</button>
+            </div>
+            <textarea id="inspect-box" class="code-box" readonly style="flex:1;min-height:260px;"></textarea>
+            <button id="btn-copy-inspect" class="full" style="margin-top:8px;">Copy Current View</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
+    import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+    import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    // =========================================================================
+    //  STATE
+    // =========================================================================
+    const state = {
+      sourceType: 'raster',     // 'raster' | 'svg'
+      sourceDataUrl: null,      // PNG/JPG data URL for preview & Vision AI
+      sourceImage: null,        // HTMLImageElement (for raster)
+      sourceName: 'shield',
+      layerMode: 'stacked',     // 'stacked' | 'cutout'
+      svgString: '',
+      svgWidth: 200,
+      svgHeight: 200,
+      manifest: { canvas: [200, 200], layers: [] },
+      recipe: { unit_scale: 1.0, elements: [] },
+      selectedLayerId: null,
+      previewMode: 'svg',       // 'svg' | 'orig' | 'split'
+      inspectMode: 'manifest',  // 'manifest' | 'prompt' | 'svg'
+      styleHint: 'Enamel pin / layered badge with crisp bevels and glossy highlights',
+      wireframe: false,
+      autoRotate: false,
+      showGrid: true,
+      lightBg: false,
+      meshStats: { verts: 0, tris: 0 },
+      allExpanded: false,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    // =========================================================================
+    //  TOAST & HELPERS
+    // =========================================================================
+    let toastTimer;
+    function toast(msg, type = '') {
+      const el = $('toast');
+      el.textContent = msg;
+      el.className = 'toast show' + (type ? ' ' + type : '');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    function estTokens(str) {
+      if (!str) return 0;
+      return Math.max(1, Math.ceil(str.length / 4));
+    }
+
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+    function rgbToHex(r, g, b) {
+      return '#' + [r, g, b].map(x => clamp(Math.round(x), 0, 255).toString(16).padStart(2, '0')).join('');
+    }
+
+    function hexToRgb(hex) {
+      const h = (hex || '#cccccc').replace('#', '');
+      const full = h.length === 3 ? h.split('').map(c => c + c).join('') : h.padEnd(6, '0').slice(0, 6);
+      const n = parseInt(full, 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+
+    function colorDist(a, b) {
+      const dr = a[0] - b[0], dg = a[1] - b[1], db = a[2] - b[2];
+      return Math.sqrt(dr * dr + dg * dg + db * db);
+    }
+
+    function colorLuminance(hex) {
+      const [r, g, b] = hexToRgb(hex);
+      return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    }
+
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async function copyText(text, label = 'Copied!') {
+      try {
+        await navigator.clipboard.writeText(text);
+        toast(label, 'ok');
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        toast(label, 'ok');
+      }
+    }
+
+    // =========================================================================
+    //  BUILT-IN SAMPLE PNG GENERATORS
+    // =========================================================================
+    function createSampleCanvas(kind, size = 320) {
+      const c = document.createElement('canvas');
+      c.width = size; c.height = size;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, size, size);
+      const s = size / 320;
+      ctx.scale(s, s);
+
+      if (kind === 'shield') {
+        // Outer navy shield
+        ctx.fillStyle = '#1b2a4a';
+        ctx.beginPath();
+        ctx.moveTo(160, 22);
+        ctx.lineTo(278, 68);
+        ctx.lineTo(266, 178);
+        ctx.quadraticCurveTo(250, 258, 160, 300);
+        ctx.quadraticCurveTo(70, 258, 54, 178);
+        ctx.lineTo(42, 68);
+        ctx.closePath();
+        ctx.fill();
+
+        // Gold inner trim
+        ctx.fillStyle = '#f5b700';
+        ctx.beginPath();
+        ctx.moveTo(160, 44);
+        ctx.lineTo(256, 82);
+        ctx.lineTo(246, 176);
+        ctx.quadraticCurveTo(233, 240, 160, 276);
+        ctx.quadraticCurveTo(87, 240, 74, 176);
+        ctx.lineTo(64, 82);
+        ctx.closePath();
+        ctx.fill();
+
+        // Royal blue center
+        ctx.fillStyle = '#2563eb';
+        ctx.beginPath();
+        ctx.moveTo(160, 62);
+        ctx.lineTo(238, 94);
+        ctx.lineTo(230, 172);
+        ctx.quadraticCurveTo(219, 224, 160, 255);
+        ctx.quadraticCurveTo(101, 224, 90, 172);
+        ctx.lineTo(82, 94);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crisp 5-point star
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const r = i % 2 === 0 ? 58 : 25;
+          const a = -Math.PI / 2 + i * Math.PI / 5;
+          const x = 160 + Math.cos(a) * r;
+          const y = 158 + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // Cyan core gem
+        ctx.fillStyle = '#22d3ee';
+        ctx.beginPath();
+        ctx.arc(160, 158, 15, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (kind === 'rocket') {
+        // Dark badge disc
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.arc(160, 160, 138, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Outer ring
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.arc(160, 160, 124, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Flame
+        ctx.fillStyle = '#f97316';
+        ctx.beginPath();
+        ctx.moveTo(136, 224);
+        ctx.quadraticCurveTo(160, 290, 184, 224);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.moveTo(146, 222);
+        ctx.quadraticCurveTo(160, 266, 174, 222);
+        ctx.closePath();
+        ctx.fill();
+
+        // Red fins
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.moveTo(124, 176);
+        ctx.lineTo(84, 228);
+        ctx.lineTo(128, 214);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(196, 176);
+        ctx.lineTo(236, 228);
+        ctx.lineTo(192, 214);
+        ctx.closePath();
+        ctx.fill();
+
+        // White hull
+        ctx.fillStyle = '#f1f5f9';
+        ctx.beginPath();
+        ctx.moveTo(160, 48);
+        ctx.bezierCurveTo(205, 85, 206, 170, 190, 224);
+        ctx.lineTo(130, 224);
+        ctx.bezierCurveTo(114, 170, 115, 85, 160, 48);
+        ctx.closePath();
+        ctx.fill();
+
+        // Red nose cone
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.moveTo(160, 48);
+        ctx.quadraticCurveTo(182, 68, 191, 96);
+        ctx.lineTo(129, 96);
+        ctx.quadraticCurveTo(138, 68, 160, 48);
+        ctx.closePath();
+        ctx.fill();
+
+        // Window
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(160, 146, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 7;
+        ctx.stroke();
+      } else if (kind === 'crest') {
+        // Outer dark medallion
+        ctx.fillStyle = '#1f2937';
+        ctx.beginPath();
+        ctx.arc(160, 160, 140, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Sun rays
+        ctx.fillStyle = '#f59e0b';
+        for (let i = 0; i < 12; i++) {
+          const a = i * (Math.PI * 2 / 12);
+          ctx.save();
+          ctx.translate(160, 152);
+          ctx.rotate(a);
+          ctx.beginPath();
+          ctx.moveTo(-14, -74);
+          ctx.lineTo(0, -118);
+          ctx.lineTo(14, -74);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Sun core
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(160, 152, 66, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Teal wave band
+        ctx.fillStyle = '#0d9488';
+        ctx.beginPath();
+        ctx.arc(160, 160, 118, 0.14 * Math.PI, 0.86 * Math.PI);
+        ctx.quadraticCurveTo(205, 178, 160, 198);
+        ctx.quadraticCurveTo(115, 218, 56, 200);
+        ctx.closePath();
+        ctx.fill();
+
+        // Aqua top wave highlight
+        ctx.fillStyle = '#2dd4bf';
+        ctx.beginPath();
+        ctx.moveTo(64, 204);
+        ctx.quadraticCurveTo(112, 184, 160, 204);
+        ctx.quadraticCurveTo(208, 224, 256, 204);
+        ctx.lineTo(246, 224);
+        ctx.quadraticCurveTo(202, 244, 160, 224);
+        ctx.quadraticCurveTo(116, 204, 74, 224);
+        ctx.closePath();
+        ctx.fill();
+      }
+      return c.toDataURL('image/png');
+    }
+
+    // =========================================================================
+    //  PURE-JS RASTER -> VECTOR SVG ENGINE (Zero External Dependencies)
+    // =========================================================================
+    function kMeansQuantize(pixels, k, maxIter = 12) {
+      if (pixels.length === 0) return { centroids: [], assign: new Int32Array(0) };
+      k = Math.min(k, pixels.length);
+
+      // Deterministic K-Means++ initialization
+      const centroids = [];
+      let sumR = 0, sumG = 0, sumB = 0;
+      for (const p of pixels) { sumR += p[0]; sumG += p[1]; sumB += p[2]; }
+      centroids.push([sumR / pixels.length, sumG / pixels.length, sumB / pixels.length]);
+
+      // Replace first centroid with actual pixel closest to furthest or pick deterministic seed
+      const step = Math.max(1, Math.floor(pixels.length / 512));
+      const sample = [];
+      for (let i = 0; i < pixels.length; i += step) sample.push(pixels[i]);
+
+      centroids[0] = [...sample[0]];
+      while (centroids.length < k) {
+        let bestIdx = 0, bestD = -1;
+        for (let i = 0; i < sample.length; i++) {
+          let minD = Infinity;
+          for (const c of centroids) {
+            const dr = sample[i][0] - c[0], dg = sample[i][1] - c[1], db = sample[i][2] - c[2];
+            const d = dr * dr + dg * dg + db * db;
+            if (d < minD) minD = d;
+          }
+          if (minD > bestD) { bestD = minD; bestIdx = i; }
+        }
+        if (bestD < 140) break; // Image has fewer distinct colors than requested
+        centroids.push([...sample[bestIdx]]);
+      }
+
+      const K = centroids.length;
+      const assign = new Int32Array(pixels.length);
+
+      for (let iter = 0; iter < maxIter; iter++) {
+        const sr = new Float64Array(K), sg = new Float64Array(K), sb = new Float64Array(K), cnt = new Int32Array(K);
+        let changed = 0;
+        for (let i = 0; i < pixels.length; i++) {
+          const p = pixels[i];
+          let bestC = 0, bestD = Infinity;
+          for (let c = 0; c < K; c++) {
+            const ce = centroids[c];
+            const dr = p[0] - ce[0], dg = p[1] - ce[1], db = p[2] - ce[2];
+            const d = dr * dr + dg * dg + db * db;
+            if (d < bestD) { bestD = d; bestC = c; }
+          }
+          if (assign[i] !== bestC) { assign[i] = bestC; changed++; }
+          sr[bestC] += p[0]; sg[bestC] += p[1]; sb[bestC] += p[2]; cnt[bestC]++;
+        }
+        for (let c = 0; c < K; c++) {
+          if (cnt[c] > 0) centroids[c] = [sr[c] / cnt[c], sg[c] / cnt[c], sb[c] / cnt[c]];
+        }
+        if (changed === 0) break;
+      }
+
+      // Merge nearly identical centroids
+      const active = centroids.map((c, idx) => ({ c, idx, count: 0 }));
+      for (let i = 0; i < assign.length; i++) active[assign[i]].count++;
+      const remap = new Int32Array(K);
+      const kept = [];
+      active.sort((a, b) => b.count - a.count);
+      for (const item of active) {
+        if (item.count === 0) continue;
+        let match = -1;
+        for (let j = 0; j < kept.length; j++) {
+          if (colorDist(item.c, kept[j].c) < 22) { match = j; break; }
+        }
+        if (match === -1) {
+          remap[item.idx] = kept.length;
+          kept.push(item);
+        } else {
+          remap[item.idx] = match;
+        }
+      }
+      for (let i = 0; i < assign.length; i++) assign[i] = remap[assign[i]];
+
+      return { centroids: kept.map(x => x.c), assign };
+    }
+
+    // Flood-fill interior non-background holes for solid stacked layers
+    function fillInteriorForegroundHoles(mask, isFgAny, W, H) {
+      const out = new Uint8Array(mask);
+      const visited = new Uint8Array(W * H);
+      const stack = [];
+
+      // Mark all !mask cells reachable from image borders without crossing mask
+      for (let x = 0; x < W; x++) {
+        if (!mask[x] && !visited[x]) { visited[x] = 1; stack.push(x); }
+        const bot = (H - 1) * W + x;
+        if (!mask[bot] && !visited[bot]) { visited[bot] = 1; stack.push(bot); }
+      }
+      for (let y = 0; y < H; y++) {
+        const l = y * W;
+        if (!mask[l] && !visited[l]) { visited[l] = 1; stack.push(l); }
+        const r = y * W + (W - 1);
+        if (!mask[r] && !visited[r]) { visited[r] = 1; stack.push(r); }
+      }
+      while (stack.length) {
+        const p = stack.pop();
+        const x = p % W, y = (p - x) / W;
+        if (x > 0 && !mask[p - 1] && !visited[p - 1]) { visited[p - 1] = 1; stack.push(p - 1); }
+        if (x < W - 1 && !mask[p + 1] && !visited[p + 1]) { visited[p + 1] = 1; stack.push(p + 1); }
+        if (y > 0 && !mask[p - W] && !visited[p - W]) { visited[p - W] = 1; stack.push(p - W); }
+        if (y < H - 1 && !mask[p + W] && !visited[p + W]) { visited[p + W] = 1; stack.push(p + W); }
+      }
+
+      // Check each unvisited enclosed component: fill ONLY if it contains no background pixels
+      const compVisited = new Uint8Array(W * H);
+      for (let i = 0; i < W * H; i++) {
+        if (mask[i] || visited[i] || compVisited[i]) continue;
+        const comp = [i];
+        compVisited[i] = 1;
+        let hasBg = false;
+        let head = 0;
+        while (head < comp.length) {
+          const p = comp[head++];
+          if (!isFgAny[p]) hasBg = true;
+          const x = p % W, y = (p - x) / W;
+          if (x > 0 && !mask[p - 1] && !compVisited[p - 1]) { compVisited[p - 1] = 1; comp.push(p - 1); }
+          if (x < W - 1 && !mask[p + 1] && !compVisited[p + 1]) { compVisited[p + 1] = 1; comp.push(p + 1); }
+          if (y > 0 && !mask[p - W] && !compVisited[p - W]) { compVisited[p - W] = 1; comp.push(p - W); }
+          if (y < H - 1 && !mask[p + W] && !compVisited[p + W]) { compVisited[p + W] = 1; comp.push(p + W); }
+        }
+        if (!hasBg) {
+          for (const p of comp) out[p] = 1;
+        }
+      }
+      return out;
+    }
+
+    // Directed boundary edge tracing (guaranteed closed simple loops)
+    function traceLoops(mask, W, H) {
+      const VW = W + 1;
+      const outEdges = new Map(); // vertexId -> [{to, dir, used}]
+      const addEdge = (x1, y1, x2, y2, dir) => {
+        const u = y1 * VW + x1;
+        const v = y2 * VW + x2;
+        if (!outEdges.has(u)) outEdges.set(u, []);
+        outEdges.get(u).push({ to: v, dir, x1, y1, used: false });
+      };
+
+      const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? 0 : mask[y * W + x];
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          if (!at(x, y)) continue;
+          if (!at(x, y - 1)) addEdge(x, y, x + 1, y, 0);         // E
+          if (!at(x + 1, y)) addEdge(x + 1, y, x + 1, y + 1, 1); // S
+          if (!at(x, y + 1)) addEdge(x + 1, y + 1, x, y + 1, 2); // W
+          if (!at(x - 1, y)) addEdge(x, y + 1, x, y, 3);         // N
+        }
+      }
+
+      const loops = [];
+      for (const [, edges] of outEdges) {
+        for (const startEdge of edges) {
+          if (startEdge.used) continue;
+          const pts = [];
+          let curr = startEdge;
+          let guard = 0;
+          while (curr && !curr.used && guard < 200000) {
+            guard++;
+            curr.used = true;
+            pts.push([curr.x1, curr.y1]);
+            const nextList = outEdges.get(curr.to);
+            if (!nextList) break;
+            const avail = nextList.filter(e => !e.used);
+            if (avail.length === 0) break;
+            if (avail.length === 1) {
+              curr = avail[0];
+            } else {
+              // Prefer rightmost turn relative to arrival dir (keeps foreground tight)
+              const d = curr.dir;
+              const pref = [(d + 1) % 4, d, (d + 3) % 4, (d + 2) % 4];
+              avail.sort((a, b) => pref.indexOf(a.dir) - pref.indexOf(b.dir));
+              curr = avail[0];
+            }
+          }
+          if (pts.length >= 4) {
+            // Remove collinear axis-aligned points
+            const clean = [];
+            for (let i = 0; i < pts.length; i++) {
+              const p0 = pts[(i - 1 + pts.length) % pts.length];
+              const p1 = pts[i];
+              const p2 = pts[(i + 1) % pts.length];
+              if (!((p0[0] === p1[0] && p1[0] === p2[0]) || (p0[1] === p1[1] && p1[1] === p2[1]))) {
+                clean.push(p1);
+              }
+            }
+            if (clean.length >= 3) loops.push(clean);
+          }
+        }
+      }
+      return loops;
+    }
+
+    function signedArea(pts) {
+      let a = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i], q = pts[(i + 1) % pts.length];
+        a += p[0] * q[1] - q[0] * p[1];
+      }
+      return a * 0.5;
+    }
+
+    function pointSegDist(p, a, b) {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq === 0) return Math.hypot(p[0] - a[0], p[1] - a[1]);
+      const t = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / lenSq, 0, 1);
+      return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+    }
+
+    function rdpOpen(pts, eps) {
+      if (pts.length <= 2) return pts;
+      let maxD = 0, idx = 0;
+      const first = pts[0], last = pts[pts.length - 1];
+      for (let i = 1; i < pts.length - 1; i++) {
+        const d = pointSegDist(pts[i], first, last);
+        if (d > maxD) { maxD = d; idx = i; }
+      }
+      if (maxD > eps) {
+        const l = rdpOpen(pts.slice(0, idx + 1), eps);
+        const r = rdpOpen(pts.slice(idx), eps);
+        return l.slice(0, -1).concat(r);
+      }
+      return [first, last];
+    }
+
+    function rdpClosed(pts, eps) {
+      if (pts.length <= 4) return pts;
+      // Find two maximally separated vertices to split cleanly
+      let iMax = 0, bestD = -1;
+      for (let i = 1; i < pts.length; i++) {
+        const d = Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]);
+        if (d > bestD) { bestD = d; iMax = i; }
+      }
+      const p1 = rdpOpen(pts.slice(0, iMax + 1), eps);
+      const p2 = rdpOpen(pts.slice(iMax).concat([pts[0]]), eps);
+      const res = p1.slice(0, -1).concat(p2.slice(0, -1));
+      return res.length >= 3 ? res : pts;
+    }
+
+    function chaikinClosed(pts, passes) {
+      let cur = pts;
+      for (let p = 0; p < passes; p++) {
+        if (cur.length > 1800) break;
+        const next = [];
+        const n = cur.length;
+        for (let i = 0; i < n; i++) {
+          const prev = cur[(i - 1 + n) % n];
+          const a = cur[i];
+          const b = cur[(i + 1) % n];
+          // Preserve sharp corners (~70 deg or sharper) on single pass
+          const v1x = a[0] - prev[0], v1y = a[1] - prev[1];
+          const v2x = b[0] - a[0], v2y = b[1] - a[1];
+          const l1 = Math.hypot(v1x, v1y), l2 = Math.hypot(v2x, v2y);
+          const cos = (l1 > 0 && l2 > 0) ? (v1x * v2x + v1y * v2y) / (l1 * l2) : 1;
+          if (passes === 1 && cos < 0.25 && Math.min(l1, l2) > 4) {
+            next.push(a);
+          } else {
+            next.push([0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]]);
+            next.push([0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]]);
+          }
+        }
+        cur = next;
+      }
+      return cur;
+    }
+
+    function loopsToPathD(loops) {
+      const fmt = (n) => Number(n.toFixed(2));
+      return loops.map(loop => {
+        let d = `M ${fmt(loop[0][0])} ${fmt(loop[0][1])}`;
+        for (let i = 1; i < loop.length; i++) {
+          d += ` L ${fmt(loop[i][0])} ${fmt(loop[i][1])}`;
+        }
+        return d + ' Z';
+      }).join(' ');
+    }
+
+    function vectorizeRasterImage(img, opts) {
+      const t0 = performance.now();
+      const maxRes = opts.res;
+      const scale = Math.min(1, maxRes / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
+      const W = Math.max(16, Math.round((img.naturalWidth || img.width) * scale));
+      const H = Math.max(16, Math.round((img.naturalHeight || img.height) * scale));
+
+      const c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(img, 0, 0, W, H);
+      const { data } = ctx.getImageData(0, 0, W, H);
+
+      const N = W * H;
+      let transparentCount = 0;
+      for (let i = 0; i < N; i++) {
+        if (data[i * 4 + 3] < 128) transparentCount++;
+      }
+
+      const isFg = new Uint8Array(N);
+      if (transparentCount > N * 0.03) {
+        // Use alpha transparency directly
+        for (let i = 0; i < N; i++) isFg[i] = data[i * 4 + 3] >= 128 ? 1 : 0;
+      } else if (opts.removeBg) {
+        // Border flood-fill using dominant corner color
+        const borderSamples = [];
+        for (let x = 0; x < W; x += Math.max(1, Math.floor(W / 24))) {
+          borderSamples.push([data[x * 4], data[x * 4 + 1], data[x * 4 + 2]]);
+          const b = ((H - 1) * W + x) * 4;
+          borderSamples.push([data[b], data[b + 1], data[b + 2]]);
+        }
+        for (let y = 0; y < H; y += Math.max(1, Math.floor(H / 24))) {
+          const l = (y * W) * 4, r = (y * W + W - 1) * 4;
+          borderSamples.push([data[l], data[l + 1], data[l + 2]]);
+          borderSamples.push([data[r], data[r + 1], data[r + 2]]);
+        }
+        // Median-ish dominant border color (pick most common bucket)
+        const buckets = new Map();
+        for (const p of borderSamples) {
+          const key = `${p[0] >> 4},${p[1] >> 4},${p[2] >> 4}`;
+          const prev = buckets.get(key) || { n: 0, r: 0, g: 0, b: 0 };
+          prev.n++; prev.r += p[0]; prev.g += p[1]; prev.b += p[2];
+          buckets.set(key, prev);
+        }
+        let best = null;
+        for (const v of buckets.values()) { if (!best || v.n > best.n) best = v; }
+        const bgColor = [best.r / best.n, best.g / best.n, best.b / best.n];
+
+        isFg.fill(1);
+        const tol = opts.bgTol;
+        const visited = new Uint8Array(N);
+        const q = [];
+        const tryPush = (p) => {
+          if (visited[p]) return;
+          const rgb = [data[p * 4], data[p * 4 + 1], data[p * 4 + 2]];
+          if (colorDist(rgb, bgColor) <= tol) {
+            visited[p] = 1;
+            isFg[p] = 0;
+            q.push(p);
+          }
+        };
+        for (let x = 0; x < W; x++) { tryPush(x); tryPush((H - 1) * W + x); }
+        for (let y = 0; y < H; y++) { tryPush(y * W); tryPush(y * W + W - 1); }
+        while (q.length) {
+          const p = q.pop();
+          const x = p % W, y = (p - x) / W;
+          if (x > 0) tryPush(p - 1);
+          if (x < W - 1) tryPush(p + 1);
+          if (y > 0) tryPush(p - W);
+          if (y < H - 1) tryPush(p + W);
+        }
+      } else {
+        isFg.fill(1);
+      }
+
+      // Collect foreground pixels
+      const fgIndices = [];
+      const fgPixels = [];
+      for (let i = 0; i < N; i++) {
+        if (isFg[i]) {
+          fgIndices.push(i);
+          fgPixels.push([data[i * 4], data[i * 4 + 1], data[i * 4 + 2]]);
+        }
+      }
+      if (fgPixels.length === 0) {
+        return { svgString: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"></svg>`, width: W, height: H, layers: [], ms: 0 };
+      }
+
+      const { centroids, assign } = kMeansQuantize(fgPixels, opts.colors);
+      const labelMap = new Int32Array(N).fill(-1);
+      for (let i = 0; i < fgIndices.length; i++) labelMap[fgIndices[i]] = assign[i];
+
+      const totalFg = fgPixels.length;
+      const rawLayers = [];
+
+      for (let cid = 0; cid < centroids.length; cid++) {
+        let mask = new Uint8Array(N);
+        let pixCount = 0;
+        for (let i = 0; i < N; i++) {
+          if (labelMap[i] === cid) { mask[i] = 1; pixCount++; }
+        }
+        if (pixCount < opts.minArea) continue;
+
+        if (opts.layerMode === 'stacked') {
+          mask = fillInteriorForegroundHoles(mask, isFg, W, H);
+        }
+
+        // Recompute pixel count after fill (for proper back-to-front stacking order)
+        let stackedCount = 0;
+        let minX = W, minY = H, maxX = 0, maxY = 0, touchesEdge = false;
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            const p = y * W + x;
+            if (mask[p]) {
+              stackedCount++;
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+              if (x === 0 || y === 0 || x === W - 1 || y === H - 1) touchesEdge = true;
+            }
+          }
+        }
+
+        const rawLoops = traceLoops(mask, W, H);
+        const keptLoops = [];
+        let holeCount = 0;
+        for (const loop of rawLoops) {
+          const area = signedArea(loop);
+          if (Math.abs(area) < opts.minArea) continue;
+          let sLoop = rdpClosed(loop, opts.smooth === 0 ? 0.5 : 0.85);
+          if (opts.smooth > 0) {
+            sLoop = chaikinClosed(sLoop, opts.smooth);
+            sLoop = rdpClosed(sLoop, 0.25);
+          }
+          if (sLoop.length >= 3) {
+            if (area < 0) holeCount++;
+            keptLoops.push(sLoop);
+          }
+        }
+        if (keptLoops.length === 0) continue;
+
+        const [cr, cg, cb] = centroids[cid];
+        rawLayers.push({
+          color: rgbToHex(cr, cg, cb),
+          pixCount: stackedCount,
+          visiblePixCount: pixCount,
+          areaPct: Number(((stackedCount / totalFg) * 100).toFixed(1)),
+          bbox: [
+            Math.round((minX / W) * 100),
+            Math.round((minY / H) * 100),
+            Math.round(((maxX + 1) / W) * 100),
+            Math.round(((maxY + 1) / H) * 100),
+          ],
+          touchesEdge,
+          contourCount: keptLoops.length,
+          hasHoles: holeCount > 0,
+          d: loopsToPathD(keptLoops),
+        });
+      }
+
+      // Sort largest first (back-to-front visual stacking!)
+      rawLayers.sort((a, b) => b.pixCount - a.pixCount);
+
+      const layers = rawLayers.map((l, idx) => ({
+        id: `layer_${idx}`,
+        color: l.color,
+        area_pct: l.areaPct,
+        bbox: l.bbox,
+        touches_edge: l.touchesEdge,
+        contours: l.contourCount,
+        has_holes: l.hasHoles,
+        d: l.d,
+      }));
+
+      const pathEls = layers.map(l =>
+        `  <path id="${l.id}" fill="${l.color}" fill-rule="evenodd" d="${l.d}" />`
+      ).join('\n');
+
+      const svgString = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">\n${pathEls}\n</svg>`;
+      const ms = Math.round(performance.now() - t0);
+      return { svgString, width: W, height: H, layers, ms };
+    }
+
+    // Direct SVG file parser & ID labeler
+    function ingestSvgString(rawSvg) {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(rawSvg, 'image/svg+xml');
+      const svgEl = doc.querySelector('svg');
+      if (!svgEl) throw new Error('Invalid SVG file.');
+
+      // Extract viewBox / dimensions
+      let W = 200, H = 200;
+      const vb = svgEl.getAttribute('viewBox');
+      if (vb) {
+        const parts = vb.trim().split(/[\s,]+/).map(Number);
+        if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+          W = parts[2]; H = parts[3];
+        }
+      } else {
+        const pw = parseFloat(svgEl.getAttribute('width'));
+        const ph = parseFloat(svgEl.getAttribute('height'));
+        if (pw > 0 && ph > 0) { W = pw; H = ph; }
+      }
+
+      const shapes = svgEl.querySelectorAll('path, circle, ellipse, rect, polygon, polyline');
+      const layers = [];
+      shapes.forEach((el, idx) => {
+        const fill = el.getAttribute('fill') || '';
+        const styleAttr = el.getAttribute('style') || '';
+        let color = '#94a3b8';
+        if (fill && fill !== 'none') color = fill;
+        const m = styleAttr.match(/fill\s*:\s*([^;]+)/i);
+        if (m && m[1].trim() !== 'none') color = m[1].trim();
+        if (fill === 'none' && !m) return;
+
+        const id = `layer_${layers.length}`;
+        el.setAttribute('id', id);
+        if (!el.getAttribute('fill')) el.setAttribute('fill', color);
+
+        layers.push({
+          id,
+          color: color.startsWith('#') ? color : '#94a3b8',
+          area_pct: Number((100 / Math.max(1, shapes.length)).toFixed(1)),
+          bbox: [0, 0, 100, 100],
+          touches_edge: false,
+          contours: 1,
+          has_holes: false,
+          origId: el.getAttribute('data-name') || el.tagName,
+        });
+      });
+
+      const serialized = new XMLSerializer().serializeToString(svgEl);
+      // Rasterize preview image for Vision LLM APIs
+      return { svgString: serialized, width: W, height: H, layers };
+    }
+
+    function rasterizeSvgToPngDataUrl(svgStr, size = 384) {
+      return new Promise((resolve) => {
+        const img = new Image();
+        const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        img.onload = () => {
+          const c = document.createElement('canvas');
+          const ratio = Math.min(size / (img.width || size), size / (img.height || size));
+          c.width = Math.max(64, Math.round((img.width || size) * ratio));
+          c.height = Math.max(64, Math.round((img.height || size) * ratio));
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          resolve(c.toDataURL('image/png'));
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+        img.src = url;
+      });
+    }
+
+    // =========================================================================
+    //  SMART AUTO-RECIPE HEURISTIC (Zero-API-Key Instant Depth!)
+    // =========================================================================
+    function generateSmartAutoRecipe(manifest, styleHint = '') {
+      const hint = (styleHint || '').toLowerCase();
+      const isPuffy = hint.includes('puffy') || hint.includes('inflated') || hint.includes('sticker');
+      const isMetal = hint.includes('coin') || hint.includes('metal');
+      const isCad = hint.includes('cad') || hint.includes('mechanical');
+
+      const layers = manifest.layers;
+      const elements = [];
+      let runningZ = 0;
+
+      layers.forEach((l, idx) => {
+        const areaNorm = clamp((l.area_pct || 20) / 100, 0.05, 1);
+        const lum = colorLuminance(l.color);
+        const isBase = idx === 0;
+        const isCutout = state.layerMode === 'cutout';
+
+        let extrudeDepth, zOffset, bevelRadius, profile, roughness, metallic;
+
+        if (isCutout) {
+          extrudeDepth = Number((isBase ? 5.0 : 4.2 + (1 - areaNorm) * 3.0).toFixed(2));
+          zOffset = Number((isBase ? 0 : 0.6 + idx * 0.65).toFixed(2));
+        } else {
+          extrudeDepth = Number((isBase ? 5.5 : clamp(2.0 + areaNorm * 2.5, 1.8, 3.8)).toFixed(2));
+          zOffset = Number((isBase ? 0 : runningZ).toFixed(2));
+          runningZ = Number((zOffset + Math.min(extrudeDepth * 0.65, 2.2)).toFixed(2));
+        }
+
+        if (isPuffy) {
+          profile = 'inflated';
+          bevelRadius = Number((isBase ? 1.1 : 0.75).toFixed(2));
+          roughness = 0.28;
+          metallic = 0.05;
+        } else if (isMetal) {
+          profile = 'chamfer';
+          bevelRadius = Number((isBase ? 0.55 : 0.35).toFixed(2));
+          roughness = isBase ? 0.28 : 0.18;
+          metallic = 0.88;
+        } else if (isCad) {
+          profile = 'flat';
+          bevelRadius = 0.12;
+          roughness = 0.45;
+          metallic = 0.25;
+        } else {
+          // Enamel pin / layered badge
+          profile = isBase ? 'rounded' : (lum > 0.78 ? 'inflated' : 'rounded');
+          bevelRadius = Number((isBase ? 0.55 : 0.38).toFixed(2));
+          const isGoldLike = l.color.toLowerCase().match(/#(f5|fb|fd|e5|d9|ca|ea)[a-b0-9]/);
+          metallic = (isGoldLike && !isBase) ? 0.82 : (isBase && lum < 0.28 ? 0.45 : 0.1);
+          roughness = metallic > 0.5 ? 0.22 : (lum > 0.75 ? 0.22 : 0.34);
+        }
+
+        elements.push({
+          id: l.id,
+          name: isBase ? 'base_body' : `detail_${idx}`,
+          extrude_depth: extrudeDepth,
+          z_offset: zOffset,
+          bevel_radius: bevelRadius,
+          bevel_segments: profile === 'chamfer' ? 1 : (profile === 'flat' ? 2 : 6),
+          profile,
+          visible: true,
+          color: l.color,
+          material: { roughness: Number(roughness.toFixed(2)), metallic: Number(metallic.toFixed(2)) },
+        });
+      });
+
+      return { unit_scale: 1.0, elements };
+    }
+
+    // =========================================================================
+    //  LLM PROMPT BUILDER & API CLIENTS
+    // =========================================================================
+    function buildSystemPrompt() {
+      return `You are a precision 3D CAD orchestrator.
+Your job is to turn a 2D image and its compact SVG layer manifest into a lightweight 3D extrusion recipe JSON.
+Do NOT output vertices, OBJ, or SVG code. Output ONLY valid JSON matching the exact schema below.
+
+Target JSON Schema:
+{
+  "unit_scale": 1.0,
+  "elements": [
+    {
+      "id": "layer_0",
+      "name": "short_descriptive_name",
+      "extrude_depth": 5.0,
+      "z_offset": 0.0,
+      "bevel_radius": 0.45,
+      "bevel_segments": 6,
+      "profile": "rounded",
+      "visible": true,
+      "color": "#1b2a4a",
+      "material": { "roughness": 0.32, "metallic": 0.2 }
+    }
+  ]
+}
+
+Rules:
+- Include EVERY layer id from the manifest.
+- profile must be one of: "flat", "chamfer", "rounded", "inflated".
+- Use z_offset (0 to 16) so foreground details protrude cleanly in front of background layers.
+- Use extrude_depth (1.0 to 10.0) reflecting real physical thickness.
+- Use bevel_radius (0.05 to 1.2) appropriate for edge softness.
+- Assign realistic PBR material roughness (0.1–0.9) and metallic (0.0–1.0).
+- Preserve each layer's hex color from the manifest unless minor polish improves realism.
+- Return raw JSON only (no prose or explanations).`;
+    }
+
+    function buildCompactManifest() {
+      return {
+        canvas: state.manifest.canvas,
+        layer_mode: state.layerMode,
+        layers: state.manifest.layers.map(l => ({
+          id: l.id,
+          color: l.color,
+          area_pct: l.area_pct,
+          bbox: l.bbox,
+          has_holes: l.has_holes,
+        })),
+      };
+    }
+
+    function buildFullUserPrompt() {
+      const man = JSON.stringify(buildCompactManifest(), null, 2);
+      const notes = $('ai-notes').value.trim();
+      return `Target 3D Style: ${state.styleHint}
+${notes ? `Additional instructions: ${notes}\n` : ''}
+Layer Manifest (from vectorized SVG):
+${man}
+
+Analyze the attached image and manifest, then return ONLY the 3D recipe JSON.`;
+    }
+
+    function extractJsonFromText(text) {
+      let clean = (text || '').trim();
+      const fenced = clean.match(/```(?:json)?\s*([\s\S]*?)```/i);
+      if (fenced) clean = fenced[1].trim();
+      const start = clean.indexOf('{');
+      const end = clean.lastIndexOf('}');
+      if (start !== -1 && end !== -1 && end > start) {
+        clean = clean.slice(start, end + 1);
+      }
+      return JSON.parse(clean);
+    }
+
+    async function callVisionLLM() {
+      const provider = $('ai-provider').value;
+      const apiKey = $('ai-key').value.trim();
+      const model = $('ai-model').value.trim();
+      if (!apiKey && provider !== 'custom') {
+        throw new Error('Please paste your API key first (or switch to Copy / Paste mode).');
+      }
+      const sysPrompt = buildSystemPrompt();
+      const userPrompt = buildFullUserPrompt();
+      const dataUrl = state.sourceDataUrl;
+      if (!dataUrl) throw new Error('No image loaded.');
+      const base64 = dataUrl.split(',')[1];
+      const mime = (dataUrl.match(/^data:([^;]+);/) || [])[1] || 'image/png';
+
+      if (provider === 'gemini') {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: sysPrompt }] },
+            contents: [{
+              role: 'user',
+              parts: [
+                { text: userPrompt },
+                { inline_data: { mime_type: mime, data: base64 } },
+              ],
+            }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
+          }),
+        });
+        if (!res.ok) throw new Error(`Gemini error ${res.status}: ${await res.text()}`);
+        const json = await res.json();
+        const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!text) throw new Error('Empty response from Gemini.');
+        return extractJsonFromText(text);
+      }
+
+      if (provider === 'anthropic') {
+        const res = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': apiKey,
+            'anthropic-version': '2023-06-01',
+            'anthropic-dangerous-direct-browser-access': 'true',
+          },
+          body: JSON.stringify({
+            model,
+            max_tokens: 1500,
+            system: sysPrompt,
+            messages: [{
+              role: 'user',
+              content: [
+                { type: 'image', source: { type: 'base64', media_type: mime, data: base64 } },
+                { type: 'text', text: userPrompt },
+              ],
+            }],
+          }),
+        });
+        if (!res.ok) throw new Error(`Claude error ${res.status}: ${await res.text()}`);
+        const json = await res.json();
+        const text = json.content?.[0]?.text;
+        if (!text) throw new Error('Empty response from Claude.');
+        return extractJsonFromText(text);
+      }
+
+      // OpenAI or Custom OpenAI-compatible
+      const endpoint = provider === 'openai'
+        ? 'https://api.openai.com/v1/chat/completions'
+        : ($('ai-base-url').value.trim() || 'https://api.openai.com/v1/chat/completions');
+      const headers = { 'Content-Type': 'application/json' };
+      if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+
+      const body = {
+        model,
+        temperature: 0.2,
+        messages: [
+          { role: 'system', content: sysPrompt },
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: userPrompt },
+              { type: 'image_url', image_url: { url: dataUrl } },
+            ],
+          },
+        ],
+      };
+      if (provider === 'openai') body.response_format = { type: 'json_object' };
+
+      const res = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
+      const json = await res.json();
+      const text = json.choices?.[0]?.message?.content;
+      if (!text) throw new Error('Empty response from API.');
+      return extractJsonFromText(text);
+    }
+
+    // =========================================================================
+    //  THREE.JS 3D SCENE & COMPILER
+    // =========================================================================
+    const container = $('canvas-container');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+
+    // Studio environment map for crisp metallic reflections
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
+    camera.position.set(5.5, 4.0, 14.5);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.minDistance = 3;
+    controls.maxDistance = 45;
+
+    // Studio lighting rig
+    const hemiLight = new THREE.HemisphereLight(0xf1f5ff, 0x1a2234, 0.75);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.55);
+    keyLight.position.set(9, 12, 14);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x7cc4ff, 0.7);
+    rimLight.position.set(-10, -4, -10);
+    scene.add(rimLight);
+
+    const grid = new THREE.GridHelper(24, 24, 0x334155, 0x1e293b);
+    grid.position.y = -5.6;
+    scene.add(grid);
+
+    const modelRoot = new THREE.Group();
+    scene.add(modelRoot);
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
+
+    function resizeViewport() {
+      const w = container.clientWidth || 1;
+      const h = container.clientHeight || 1;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+    new ResizeObserver(resizeViewport).observe(container);
+    resizeViewport();
+
+    function disposeModelRoot() {
+      while (modelRoot.children.length) {
+        const obj = modelRoot.children[0];
+        obj.traverse(n => {
+          if (n.geometry) n.geometry.dispose();
+          if (n.material) {
+            if (Array.isArray(n.material)) n.material.forEach(m => m.dispose());
+            else n.material.dispose();
+          }
+        });
+        modelRoot.remove(obj);
+      }
+    }
+
+    function applyInflationDome(geometry, strength) {
+      if (strength <= 0) return;
+      geometry.computeBoundingBox();
+      const bb = geometry.boundingBox;
+      const cx = (bb.min.x + bb.max.x) * 0.5;
+      const cy = (bb.min.y + bb.max.y) * 0.5;
+      const rx = Math.max(1e-4, (bb.max.x - bb.min.x) * 0.5);
+      const ry = Math.max(1e-4, (bb.max.y - bb.min.y) * 0.5);
+      const zMid = (bb.min.z + bb.max.z) * 0.5;
+      const pos = geometry.attributes.position;
+
+      for (let i = 0; i < pos.count; i++) {
+        const z = pos.getZ(i);
+        if (z <= zMid) continue;
+        const nx = (pos.getX(i) - cx) / rx;
+        const ny = (pos.getY(i) - cy) / ry;
+        const r2 = nx * nx + ny * ny;
+        const dome = Math.max(0, 1 - r2 * 0.85);
+        pos.setZ(i, z + Math.sqrt(dome) * strength);
+      }
+      pos.needsUpdate = true;
+      geometry.computeVertexNormals();
+    }
+
+    function build3DFromSvgAndRecipe() {
+      disposeModelRoot();
+      if (!state.svgString) return;
+
+      const loader = new SVGLoader();
+      let svgData;
+      try {
+        svgData = loader.parse(state.svgString);
+      } catch (e) {
+        toast('Could not parse SVG geometry.', 'err');
+        return;
+      }
+
+      const unitScale = Number(state.recipe.unit_scale) || 1.0;
+      const recipeMap = new Map((state.recipe.elements || []).map(el => [el.id, el]));
+
+      const innerGroup = new THREE.Group();
+      let totalVerts = 0;
+      let totalTris = 0;
+
+      // Determine SVG XY bounds for normalizing to ~8.5 units
+      const maxDim = Math.max(state.svgWidth || 100, state.svgHeight || 100);
+      const norm = 8.5 / maxDim;
+      const depthScale = 0.22 * unitScale; // Makes recipe depths 1–10 look physically balanced
+
+      svgData.paths.forEach((path, idx) => {
+        const elNode = path.userData?.node;
+        const layerId = (elNode && elNode.getAttribute && elNode.getAttribute('id')) || `layer_${idx}`;
+        const params = recipeMap.get(layerId) || {
+          id: layerId,
+          extrude_depth: 3.0,
+          z_offset: 0.0,
+          bevel_radius: 0.3,
+          bevel_segments: 4,
+          profile: 'rounded',
+          visible: true,
+          color: path.color ? '#' + path.color.getHexString() : '#94a3b8',
+          material: { roughness: 0.4, metallic: 0.1 },
+        };
+
+        if (params.visible === false) return;
+
+        let shapes;
+        try {
+          shapes = SVGLoader.createShapes(path);
+        } catch {
+          return;
+        }
+        if (!shapes || shapes.length === 0) return;
+
+        const baseColor = params.color || (path.color ? '#' + path.color.getHexString() : '#cccccc');
+        const roughness = clamp(Number(params.material?.roughness ?? 0.35), 0.04, 1);
+        const metallic = clamp(Number(params.material?.metallic ?? 0.1), 0, 1);
+
+        const isSelected = state.selectedLayerId === layerId;
+        const material = new THREE.MeshStandardMaterial({
+          color: new THREE.Color(baseColor),
+          roughness,
+          metalness: metallic,
+          wireframe: state.wireframe,
+          emissive: isSelected ? new THREE.Color(0x3b82f6) : new THREE.Color(0x000000),
+          emissiveIntensity: isSelected ? 0.22 : 0,
+        });
+
+        const profile = params.profile || 'rounded';
+        const depth = Math.max(0.05, Number(params.extrude_depth || 2.0) * depthScale);
+        const zOff = Number(params.z_offset || 0.0) * depthScale;
+        const rawBevel = Math.max(0, Number(params.bevel_radius ?? 0.3)) * 0.22;
+
+        shapes.forEach((shape) => {
+          const pts = shape.getPoints(8);
+          let sx0 = Infinity, sx1 = -Infinity, sy0 = Infinity, sy1 = -Infinity;
+          for (const p of pts) {
+            if (p.x < sx0) sx0 = p.x;
+            if (p.x > sx1) sx1 = p.x;
+            if (p.y < sy0) sy0 = p.y;
+            if (p.y > sy1) sy1 = p.y;
+          }
+          const minSide = Math.max(0.001, Math.min((sx1 - sx0) * norm, (sy1 - sy0) * norm));
+
+          let bevelEnabled = profile !== 'flat' && rawBevel > 0.002;
+          let bevelSegs = clamp(Math.round(params.bevel_segments ?? 5), 1, 10);
+          let bevelSize = Math.min(rawBevel, minSide * 0.18);
+          let bevelThick = Math.min(rawBevel * (profile === 'inflated' ? 1.5 : 1.0), depth * 0.45);
+
+          if (profile === 'flat') {
+            bevelEnabled = rawBevel > 0.005;
+            bevelSegs = 1;
+            bevelSize = Math.min(rawBevel * 0.35, minSide * 0.04);
+            bevelThick = Math.min(rawBevel * 0.35, depth * 0.15);
+          } else if (profile === 'chamfer') {
+            bevelSegs = 1;
+          } else if (profile === 'inflated') {
+            bevelSegs = Math.max(6, bevelSegs);
+            bevelSize = Math.min(rawBevel * 1.15, minSide * 0.22);
+            bevelThick = Math.min(rawBevel * 1.6, depth * 0.65);
+          }
+
+          // Extrude in SVG pixel space, scale XY to normalized units, rotate upright cleanly
+          let geo;
+          try {
+            geo = new THREE.ExtrudeGeometry(shape, {
+              depth,
+              bevelEnabled,
+              bevelSegments: bevelSegs,
+              bevelSize: bevelEnabled ? bevelSize / norm : 0,
+              bevelThickness: bevelEnabled ? bevelThick : 0,
+              curveSegments: 10,
+              steps: 1,
+            });
+          } catch {
+            geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, steps: 1 });
+          }
+
+          // Scale X & Y by norm, keep Z in physical world units (pure positive scale, normals intact!)
+          geo.scale(norm, norm, 1);
+          // Rigid 180° rotation around X turns SVG Y-down into Three.js Y-up with intact outward normals!
+          geo.rotateX(Math.PI);
+          // Shift so back face sits at z = zOff and front face protrudes toward +Z
+          geo.translate(0, 0, zOff + depth + (bevelEnabled ? bevelThick : 0));
+
+          if (profile === 'inflated') {
+            applyInflationDome(geo, Math.min(depth * 0.45, 0.32));
+          } else {
+            geo.computeVertexNormals();
+          }
+
+          const mesh = new THREE.Mesh(geo, material);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          mesh.name = params.name || layerId;
+          mesh.userData.layerId = layerId;
+          innerGroup.add(mesh);
+
+          totalVerts += geo.attributes.position.count;
+          totalTris += geo.index ? geo.index.count / 3 : geo.attributes.position.count / 3;
+        });
+      });
+
+      // Center whole model around origin (X, Y, Z)
+      const box = new THREE.Box3().setFromObject(innerGroup);
+      if (!box.isEmpty()) {
+        const center = new THREE.Vector3();
+        box.getCenter(center);
+        innerGroup.position.sub(center);
+      }
+      modelRoot.add(innerGroup);
+
+      state.meshStats = { verts: Math.round(totalVerts), tris: Math.round(totalTris) };
+      updateMetricsUI();
+    }
+
+    // Raycast click to select layer in 3D viewport
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 5) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(modelRoot.children, true);
+      if (hits.length > 0 && hits[0].object.userData.layerId) {
+        selectLayer(hits[0].object.userData.layerId, true);
+      } else if (state.selectedLayerId) {
+        state.selectedLayerId = null;
+        build3DFromSvgAndRecipe();
+        renderLayersUI();
+      }
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (state.autoRotate) {
+        modelRoot.rotation.y += 0.008;
+      }
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    // =========================================================================
+    //  UI RENDERING & METRICS
+    // =========================================================================
+    function updateMetricsUI() {
+      const recipeStr = JSON.stringify(state.recipe, null, 2);
+      const recTok = estTokens(recipeStr);
+      const manTok = estTokens(JSON.stringify(buildCompactManifest()));
+      // Realistic OBJ text token cost: ~14 tokens per vertex (v + vn) + ~10 tokens per face (f)
+      const { verts, tris } = state.meshStats;
+      const rawObjTok = verts > 0 ? Math.round(verts * 14 + tris * 10) : 0;
+      const savePct = rawObjTok > 0 ? clamp((1 - recTok / rawObjTok) * 100, 0, 99.9) : 0;
+
+      $('hud-layers').textContent = (state.manifest.layers || []).length;
+      $('hud-verts').textContent = verts.toLocaleString();
+      $('hud-tris').textContent = tris.toLocaleString();
+      $('hud-rtok').textContent = recTok.toLocaleString();
+
+      $('pill-recipe-tok').textContent = `${recTok.toLocaleString()} tok`;
+      $('pill-obj-tok').textContent = `${rawObjTok.toLocaleString()} tok`;
+      $('pill-savings').textContent = `${savePct.toFixed(1)}% saved`;
+      $('recipe-tok-label').textContent = `${recTok.toLocaleString()} tokens`;
+
+      $('ins-rec-tok').textContent = `${recTok.toLocaleString()} tokens`;
+      $('ins-obj-tok').textContent = `${rawObjTok.toLocaleString()} tokens`;
+      $('ins-man-tok').textContent = `${manTok.toLocaleString()} tokens`;
+      $('ins-save-pct').textContent = `${savePct.toFixed(1)}%`;
+      $('bar-rec').style.width = `${rawObjTok > 0 ? Math.max(1.5, (recTok / rawObjTok) * 100) : 2}%`;
+
+      updateInspectBox();
+    }
+
+    function updateInspectBox() {
+      if (state.inspectMode === 'manifest') {
+        $('inspect-box').value = JSON.stringify(buildCompactManifest(), null, 2);
+      } else if (state.inspectMode === 'prompt') {
+        $('inspect-box').value = `${buildSystemPrompt()}\n\n--- USER MESSAGE ---\n\n${buildFullUserPrompt()}`;
+      } else {
+        $('inspect-box').value = state.svgString || '';
+      }
+    }
+
+    function renderPreview2D() {
+      const stage = $('preview-stage');
+      $('layer-count-lbl').textContent = `${(state.manifest.layers || []).length} layers`;
+      if (!state.svgString && !state.sourceDataUrl) {
+        stage.innerHTML = '<span style="color:var(--text-dim);font-size:11px;">No image loaded</span>';
+        return;
+      }
+      if (state.previewMode === 'svg') {
+        stage.innerHTML = state.svgString + `<span class="preview-badge">SVG</span>`;
+      } else if (state.previewMode === 'orig') {
+        stage.innerHTML = `<img src="${state.sourceDataUrl}" alt="Original" /><span class="preview-badge">PNG</span>`;
+      } else {
+        stage.innerHTML = `<div class="preview-split"><img src="${state.sourceDataUrl}" alt="Original" />${state.svgString}</div><span class="preview-badge">Orig | SVG</span>`;
+      }
+    }
+
+    function syncRecipeTextarea() {
+      $('recipe-json').value = JSON.stringify(state.recipe, null, 2);
+    }
+
+    function selectLayer(layerId, openTab = false) {
+      state.selectedLayerId = layerId;
+      build3DFromSvgAndRecipe();
+      if (openTab) {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === 'layers'));
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === 'tab-layers'));
+      }
+      renderLayersUI(layerId);
+    }
+
+    function renderLayersUI(autoOpenId = null) {
+      const list = $('layer-list');
+      const els = state.recipe.elements || [];
+      if (els.length === 0) {
+        list.innerHTML = '<div style="color:var(--text-muted);font-size:11.5px;padding:12px 0;">No layers detected yet. Upload an image to begin.</div>';
+        return;
+      }
+
+      // Preserve currently open cards unless autoOpenId given
+      const openSet = new Set();
+      list.querySelectorAll('.layer-card.open').forEach(c => openSet.add(c.dataset.id));
+      if (autoOpenId) openSet.add(autoOpenId);
+      if (state.allExpanded) els.forEach(e => openSet.add(e.id));
+
+      list.innerHTML = '';
+      els.forEach((el, idx) => {
+        const card = document.createElement('div');
+        card.className = 'layer-card'
+          + (state.selectedLayerId === el.id ? ' selected' : '')
+          + (openSet.has(el.id) ? ' open' : '');
+        card.dataset.id = el.id;
+
+        const color = el.color || '#94a3b8';
+        const rough = Number(el.material?.roughness ?? 0.35);
+        const metal = Number(el.material?.metallic ?? 0.1);
+        const vis = el.visible !== false;
+
+        card.innerHTML = `
+          <div class="layer-head">
+            <div class="layer-swatch" style="background:${color};"></div>
+            <div class="layer-meta">
+              <div class="layer-name">${el.name || el.id}</div>
+              <div class="layer-sub">${el.id} · d:${Number(el.extrude_depth).toFixed(1)} z:${Number(el.z_offset).toFixed(1)} · ${el.profile || 'rounded'}</div>
+            </div>
+            <input type="checkbox" class="vis-chk" ${vis ? 'checked' : ''} title="Toggle visibility" />
+          </div>
+          <div class="layer-body">
+            <div class="two-col">
+              <label class="field"><span>Name</span><input type="text" class="f-name" value="${(el.name || el.id).replace(/"/g, '&quot;')}" /></label>
+              <label class="field"><span>Color</span><input type="color" class="f-color" value="${color.length === 7 ? color : '#94a3b8'}" /></label>
+            </div>
+            <div class="slider-wrap">
+              <div class="slider-head"><span>Extrude Depth</span><span class="val">${Number(el.extrude_depth).toFixed(2)}</span></div>
+              <input type="range" class="f-depth" min="0.2" max="14" step="0.1" value="${el.extrude_depth}" />
+            </div>
+            <div class="slider-wrap">
+              <div class="slider-head"><span>Z Offset (Forward)</span><span class="val">${Number(el.z_offset).toFixed(2)}</span></div>
+              <input type="range" class="f-zoff" min="-4" max="16" step="0.1" value="${el.z_offset}" />
+            </div>
+            <div class="two-col">
+              <div class="slider-wrap">
+                <div class="slider-head"><span>Bevel Size</span><span class="val">${Number(el.bevel_radius ?? 0.3).toFixed(2)}</span></div>
+                <input type="range" class="f-bevel" min="0" max="1.6" step="0.05" value="${el.bevel_radius ?? 0.3}" />
+              </div>
+              <label class="field">
+                <span>Profile</span>
+                <select class="f-profile">
+                  <option value="flat" ${el.profile === 'flat' ? 'selected' : ''}>Flat</option>
+                  <option value="chamfer" ${el.profile === 'chamfer' ? 'selected' : ''}>Chamfer</option>
+                  <option value="rounded" ${el.profile === 'rounded' || !el.profile ? 'selected' : ''}>Rounded</option>
+                  <option value="inflated" ${el.profile === 'inflated' ? 'selected' : ''}>Inflated</option>
+                </select>
+              </label>
+            </div>
+            <div class="two-col">
+              <div class="slider-wrap" style="margin-bottom:0;">
+                <div class="slider-head"><span>Roughness</span><span class="val">${rough.toFixed(2)}</span></div>
+                <input type="range" class="f-rough" min="0.05" max="1" step="0.02" value="${rough}" />
+              </div>
+              <div class="slider-wrap" style="margin-bottom:0;">
+                <div class="slider-head"><span>Metallic</span><span class="val">${metal.toFixed(2)}</span></div>
+                <input type="range" class="f-metal" min="0" max="1" step="0.02" value="${metal}" />
+              </div>
+            </div>
+          </div>
+        `;
+
+        const head = card.querySelector('.layer-head');
+        const visChk = card.querySelector('.vis-chk');
+        visChk.addEventListener('click', (ev) => ev.stopPropagation());
+        visChk.addEventListener('change', () => {
+          el.visible = visChk.checked;
+          syncRecipeTextarea();
+          build3DFromSvgAndRecipe();
+        });
+        head.addEventListener('click', () => {
+          const wasOpen = card.classList.contains('open');
+          card.classList.toggle('open', !wasOpen);
+          state.selectedLayerId = !wasOpen ? el.id : null;
+          list.querySelectorAll('.layer-card').forEach(c => c.classList.toggle('selected', c.dataset.id === state.selectedLayerId));
+          build3DFromSvgAndRecipe();
+        });
+
+        const subLbl = card.querySelector('.layer-sub');
+        const swatch = card.querySelector('.layer-swatch');
+        const nameLbl = card.querySelector('.layer-name');
+
+        const bindUpdate = () => {
+          subLbl.textContent = `${el.id} · d:${Number(el.extrude_depth).toFixed(1)} z:${Number(el.z_offset).toFixed(1)} · ${el.profile || 'rounded'}`;
+          swatch.style.background = el.color;
+          nameLbl.textContent = el.name || el.id;
+          syncRecipeTextarea();
+          build3DFromSvgAndRecipe();
+        };
+
+        card.querySelector('.f-name').addEventListener('input', (e) => { el.name = e.target.value; bindUpdate(); });
+        card.querySelector('.f-color').addEventListener('input', (e) => { el.color = e.target.value; bindUpdate(); });
+        card.querySelector('.f-profile').addEventListener('change', (e) => {
+          el.profile = e.target.value;
+          el.bevel_segments = el.profile === 'chamfer' ? 1 : (el.profile === 'flat' ? 2 : 6);
+          bindUpdate();
+        });
+
+        const bindSlider = (sel, getter) => {
+          const inp = card.querySelector(sel);
+          const valEl = inp.previousElementSibling.querySelector('.val');
+          inp.addEventListener('input', () => {
+            const v = parseFloat(inp.value);
+            valEl.textContent = v.toFixed(2);
+            getter(v);
+            bindUpdate();
+          });
+        };
+
+        bindSlider('.f-depth', (v) => { el.extrude_depth = v; });
+        bindSlider('.f-zoff', (v) => { el.z_offset = v; });
+        bindSlider('.f-bevel', (v) => { el.bevel_radius = v; });
+        bindSlider('.f-rough', (v) => { el.material = el.material || {}; el.material.roughness = v; });
+        bindSlider('.f-metal', (v) => { el.material = el.material || {}; el.material.metallic = v; });
+
+        list.appendChild(card);
+      });
+
+      if (autoOpenId) {
+        const target = list.querySelector(`.layer-card[data-id="${autoOpenId}"]`);
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+
+    // =========================================================================
+    //  PIPELINE ORCHESTRATION
+    // =========================================================================
+    function getVectorOpts() {
+      return {
+        colors: parseInt($('opt-colors').value, 10),
+        res: parseInt($('opt-res').value, 10),
+        smooth: parseInt($('opt-smooth').value, 10),
+        minArea: parseInt($('opt-minarea').value, 10),
+        removeBg: $('opt-removebg').checked,
+        bgTol: parseInt($('opt-bgtol').value, 10),
+        layerMode: state.layerMode,
+      };
+    }
+
+    function runVectorizePipeline(preserveRecipeIfSameIds = false) {
+      if (state.sourceType !== 'raster' || !state.sourceImage) return;
+      const result = vectorizeRasterImage(state.sourceImage, getVectorOpts());
+      state.svgString = result.svgString;
+      state.svgWidth = result.width;
+      state.svgHeight = result.height;
+      state.manifest = { canvas: [result.width, result.height], layers: result.layers };
+      $('vec-time').textContent = `${result.ms} ms`;
+
+      const prevIds = (state.recipe.elements || []).map(e => e.id).join(',');
+      const newIds = result.layers.map(l => l.id).join(',');
+      if (!preserveRecipeIfSameIds || prevIds !== newIds) {
+        state.recipe = generateSmartAutoRecipe(state.manifest, state.styleHint);
+      }
+
+      renderPreview2D();
+      syncRecipeTextarea();
+      build3DFromSvgAndRecipe();
+      renderLayersUI();
+    }
+
+    function loadRasterFromDataUrl(dataUrl, name = 'design') {
+      const img = new Image();
+      img.onload = () => {
+        state.sourceType = 'raster';
+        state.sourceDataUrl = dataUrl;
+        state.sourceImage = img;
+        state.sourceName = name;
+        state.selectedLayerId = null;
+        $('vector-controls').classList.remove('hidden');
+        runVectorizePipeline(false);
+        toast(`Loaded "${name}" (${state.manifest.layers.length} layers)`, 'ok');
+      };
+      img.onerror = () => toast('Failed to load image.', 'err');
+      img.src = dataUrl;
+    }
+
+    async function loadSvgText(svgText, name = 'vector') {
+      try {
+        const res = ingestSvgString(svgText);
+        state.sourceType = 'svg';
+        state.sourceName = name;
+        state.svgString = res.svgString;
+        state.svgWidth = res.width;
+        state.svgHeight = res.height;
+        state.manifest = { canvas: [res.width, res.height], layers: res.layers };
+        state.sourceDataUrl = await rasterizeSvgToPngDataUrl(res.svgString);
+        state.recipe = generateSmartAutoRecipe(state.manifest, state.styleHint);
+        state.selectedLayerId = null;
+        $('vector-controls').classList.add('hidden');
+        $('vec-time').textContent = 'Direct SVG';
+        renderPreview2D();
+        syncRecipeTextarea();
+        build3DFromSvgAndRecipe();
+        renderLayersUI();
+        toast(`Imported SVG "${name}" (${res.layers.length} layers)`, 'ok');
+      } catch (err) {
+        toast(err.message || 'Could not parse SVG.', 'err');
+      }
+    }
+
+    function handleFile(file) {
+      if (!file) return;
+      const baseName = file.name.replace(/\.[^.]+$/, '');
+      if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
+        const reader = new FileReader();
+        reader.onload = () => loadSvgText(reader.result, baseName);
+        reader.readAsText(file);
+      } else if (file.type.startsWith('image/')) {
+        const reader = new FileReader();
+        reader.onload = () => loadRasterFromDataUrl(reader.result, baseName);
+        reader.readAsDataURL(file);
+      } else {
+        toast('Please drop a PNG, JPG, WebP, or SVG file.', 'err');
+      }
+    }
+
+    // =========================================================================
+    //  EVENT WIRING
+    // =========================================================================
+    // Dropzone
+    const dz = $('dropzone');
+    const fileInput = $('file-input');
+    dz.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('drag'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dz.classList.remove('drag');
+      handleFile(e.dataTransfer.files[0]);
+    });
+
+    // Samples
+    const sampleUrls = {
+      shield: createSampleCanvas('shield', 320),
+      rocket: createSampleCanvas('rocket', 320),
+      crest: createSampleCanvas('crest', 320),
+    };
+    $('thumb-shield').src = sampleUrls.shield;
+    $('thumb-rocket').src = sampleUrls.rocket;
+    $('thumb-crest').src = sampleUrls.crest;
+    document.querySelectorAll('.sample-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const k = btn.dataset.sample;
+        loadRasterFromDataUrl(sampleUrls[k], k);
+      });
+    });
+
+    // Vectorizer controls (debounced auto-update)
+    let revTimer;
+    const scheduleVec = () => {
+      clearTimeout(revTimer);
+      revTimer = setTimeout(() => runVectorizePipeline(false), 180);
+    };
+    const bindVecSlider = (id, valId, suffix = '') => {
+      $(id).addEventListener('input', () => {
+        $(valId).textContent = $(id).value + suffix;
+        scheduleVec();
+      });
+    };
+    bindVecSlider('opt-colors', 'val-colors');
+    bindVecSlider('opt-res', 'val-res', ' px');
+    bindVecSlider('opt-smooth', 'val-smooth');
+    bindVecSlider('opt-minarea', 'val-minarea', ' px');
+    bindVecSlider('opt-bgtol', 'val-bgtol');
+    $('opt-removebg').addEventListener('change', () => {
+      $('bg-tol-wrap').classList.toggle('hidden', !$('opt-removebg').checked);
+      scheduleVec();
+    });
+    $('btn-revectorize').addEventListener('click', () => runVectorizePipeline(false));
+
+    $('mode-stacked').addEventListener('click', () => {
+      state.layerMode = 'stacked';
+      $('mode-stacked').classList.add('active');
+      $('mode-cutout').classList.remove('active');
+      runVectorizePipeline(false);
+    });
+    $('mode-cutout').addEventListener('click', () => {
+      state.layerMode = 'cutout';
+      $('mode-cutout').classList.add('active');
+      $('mode-stacked').classList.remove('active');
+      runVectorizePipeline(false);
+    });
+
+    // 2D Preview tabs
+    ['svg', 'orig', 'split'].forEach(m => {
+      $(`prev-${m}`).addEventListener('click', () => {
+        state.previewMode = m;
+        ['svg', 'orig', 'split'].forEach(x => $(`prev-${x}`).classList.toggle('active', x === m));
+        renderPreview2D();
+      });
+    });
+
+    // Right panel tabs
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const t = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === `tab-${t}`));
+        if (t === 'inspect') updateInspectBox();
+      });
+    });
+
+    // Inspect tabs
+    ['manifest', 'prompt', 'svg'].forEach(m => {
+      $(`ins-btn-${m}`).addEventListener('click', () => {
+        state.inspectMode = m;
+        ['manifest', 'prompt', 'svg'].forEach(x => $(`ins-btn-${x}`).classList.toggle('active', x === m));
+        updateInspectBox();
+      });
+    });
+    $('btn-copy-inspect').addEventListener('click', () => copyText($('inspect-box').value, `Copied ${state.inspectMode}!`));
+
+    // AI Provider switching & local key persistence
+    const defaultModels = {
+      gemini: 'gemini-2.5-flash',
+      openai: 'gpt-4o-mini',
+      anthropic: 'claude-sonnet-4-5-20250929',
+      custom: 'gpt-4o-mini',
+    };
+    const updateProviderUI = () => {
+      const p = $('ai-provider').value;
+      const isManual = p === 'manual';
+      $('manual-actions').classList.toggle('hidden', !isManual);
+      $('api-actions').classList.toggle('hidden', isManual);
+      $('api-config').classList.toggle('hidden', isManual);
+      $('custom-url-wrap').classList.toggle('hidden', p !== 'custom');
+      if (!isManual) {
+        $('ai-model').value = localStorage.getItem(`vec3d_model_${p}`) || defaultModels[p] || '';
+        $('ai-key').value = localStorage.getItem(`vec3d_key_${p}`) || '';
+        $('ai-base-url').value = localStorage.getItem('vec3d_custom_url') || 'https://api.openai.com/v1/chat/completions';
+      }
+      $('ai-status').textContent = '';
+    };
+    $('ai-provider').addEventListener('change', updateProviderUI);
+    $('ai-key').addEventListener('input', () => localStorage.setItem(`vec3d_key_${$('ai-provider').value}`, $('ai-key').value));
+    $('ai-model').addEventListener('input', () => localStorage.setItem(`vec3d_model_${$('ai-provider').value}`, $('ai-model').value));
+    $('ai-base-url').addEventListener('input', () => localStorage.setItem('vec3d_custom_url', $('ai-base-url').value));
+
+    // Style chips
+    document.querySelectorAll('#style-chips .chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        document.querySelectorAll('#style-chips .chip').forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        state.styleHint = chip.dataset.style;
+      });
+    });
+
+    // Smart Auto button
+    $('btn-auto-depth').addEventListener('click', () => {
+      state.recipe = generateSmartAutoRecipe(state.manifest, state.styleHint);
+      syncRecipeTextarea();
+      build3DFromSvgAndRecipe();
+      renderLayersUI();
+      toast('Applied smart auto-depth recipe!', 'ok');
+    });
+
+    // Manual copy/paste workflow
+    $('btn-copy-prompt').addEventListener('click', () => {
+      const full = `${buildSystemPrompt()}\n\n${buildFullUserPrompt()}`;
+      copyText(full, 'Prompt + manifest copied! Paste into your AI chat.');
+    });
+    $('btn-dl-png-ref').addEventListener('click', async () => {
+      if (!state.sourceDataUrl) return;
+      const res = await fetch(state.sourceDataUrl);
+      downloadBlob(await res.blob(), `${state.sourceName}_reference.png`);
+    });
+
+    // Direct API Call
+    $('btn-call-ai').addEventListener('click', async () => {
+      const btn = $('btn-call-ai');
+      const status = $('ai-status');
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span> Analyzing image & generating recipe...';
+      status.className = 'status-msg';
+      status.textContent = 'Sending image + compact manifest (~' + estTokens(JSON.stringify(buildCompactManifest())) + ' tokens)...';
+      try {
+        const recipe = await callVisionLLM();
+        if (!recipe || !Array.isArray(recipe.elements)) {
+          throw new Error('AI did not return a valid recipe with an "elements" array.');
+        }
+        state.recipe = recipe;
+        syncRecipeTextarea();
+        build3DFromSvgAndRecipe();
+        renderLayersUI();
+        status.className = 'status-msg ok';
+        status.textContent = `Done! Received ${estTokens(JSON.stringify(recipe))} tokens for ${recipe.elements.length} layers.`;
+        toast('AI 3D recipe applied!', 'ok');
+      } catch (err) {
+        status.className = 'status-msg err';
+        status.textContent = err.message;
+        toast('AI request failed. Check status message.', 'err');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Generate 3D Recipe with AI';
+      }
+    });
+
+    // Apply pasted Recipe JSON
+    $('btn-apply-recipe').addEventListener('click', () => {
+      const status = $('ai-status');
+      try {
+        const parsed = extractJsonFromText($('recipe-json').value);
+        if (!parsed || !Array.isArray(parsed.elements)) {
+          throw new Error('Recipe must be a JSON object with an "elements" array.');
+        }
+        state.recipe = parsed;
+        syncRecipeTextarea();
+        build3DFromSvgAndRecipe();
+        renderLayersUI();
+        status.className = 'status-msg ok';
+        status.textContent = `Applied ${parsed.elements.length} layers (${estTokens(JSON.stringify(parsed))} tokens).`;
+        toast('Recipe applied to 3D scene!', 'ok');
+      } catch (err) {
+        status.className = 'status-msg err';
+        status.textContent = 'Invalid JSON: ' + err.message;
+        toast('Invalid JSON format.', 'err');
+      }
+    });
+    $('btn-copy-recipe').addEventListener('click', () => copyText($('recipe-json').value, 'Recipe JSON copied!'));
+
+    // Layer utility buttons
+    $('btn-show-all').addEventListener('click', () => {
+      (state.recipe.elements || []).forEach(el => { el.visible = true; });
+      syncRecipeTextarea();
+      build3DFromSvgAndRecipe();
+      renderLayersUI();
+    });
+    $('btn-expand-toggle').addEventListener('click', () => {
+      state.allExpanded = !state.allExpanded;
+      $('btn-expand-toggle').textContent = state.allExpanded ? 'Collapse' : 'Expand All';
+      document.querySelectorAll('.layer-card').forEach(c => c.classList.toggle('open', state.allExpanded));
+    });
+
+    // Viewport Controls
+    $('vp-autorotate').addEventListener('click', () => {
+      state.autoRotate = !state.autoRotate;
+      $('vp-autorotate').classList.toggle('active', state.autoRotate);
+    });
+    $('vp-wireframe').addEventListener('click', () => {
+      state.wireframe = !state.wireframe;
+      $('vp-wireframe').classList.toggle('active', state.wireframe);
+      build3DFromSvgAndRecipe();
+    });
+    $('vp-grid').addEventListener('click', () => {
+      state.showGrid = !state.showGrid;
+      grid.visible = state.showGrid;
+      $('vp-grid').classList.toggle('active', state.showGrid);
+    });
+    $('vp-theme').addEventListener('click', () => {
+      state.lightBg = !state.lightBg;
+      $('viewport').classList.toggle('light-bg', state.lightBg);
+      $('vp-theme').classList.toggle('active', state.lightBg);
+      $('vp-theme').textContent = state.lightBg ? 'Dark BG' : 'Light BG';
+    });
+    $('vp-reset').addEventListener('click', () => {
+      modelRoot.rotation.set(0, 0, 0);
+      camera.position.set(5.5, 4.0, 14.5);
+      controls.target.set(0, 0, 0);
+      controls.update();
+    });
+
+    // Exports
+    $('btn-export-svg').addEventListener('click', () => {
+      if (!state.svgString) return;
+      downloadBlob(new Blob([state.svgString], { type: 'image/svg+xml' }), `${state.sourceName}.svg`);
+      toast('Exported SVG!', 'ok');
+    });
+    $('btn-export-obj').addEventListener('click', () => {
+      if (modelRoot.children.length === 0) return;
+      const exporter = new OBJExporter();
+      const objStr = exporter.parse(modelRoot);
+      downloadBlob(new Blob([objStr], { type: 'text/plain' }), `${state.sourceName}.obj`);
+      toast(`Exported OBJ (~${estTokens(objStr).toLocaleString()} raw tokens!)`, 'ok');
+    });
+    $('btn-export-glb').addEventListener('click', () => {
+      if (modelRoot.children.length === 0) return;
+      const exporter = new GLTFExporter();
+      exporter.parse(
+        modelRoot,
+        (glb) => {
+          downloadBlob(new Blob([glb], { type: 'model/gltf-binary' }), `${state.sourceName}.glb`);
+          toast('Exported GLB 3D model!', 'ok');
+        },
+        () => toast('GLB export failed.', 'err'),
+        { binary: true }
+      );
+    });
+
+    // Boot with Shield Badge sample
+    loadRasterFromDataUrl(sampleUrls.shield, 'shield');
+  </script>
+</body>
+</html>
