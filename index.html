@@ -563,11 +563,11 @@
             </div>
 
             <div id="detail-wrap">
-              <div class="section-title" style="margin-top:4px;"><span>Detail Budget (Tokens)</span></div>
+              <div class="section-title" style="margin-top:4px;"><span>Target detail</span></div>
               <div class="chips" id="detail-chips">
-                <span class="chip" data-detail="14–22 parts (compact stylized low-poly, ~500 tokens)">Compact (~500 tok)</span>
-                <span class="chip active" data-detail="22–38 parts (rich stylized character with face, hair/hat, joints, clothing, accessories, ~1,100 tokens)">Balanced (~1.1k tok)</span>
-                <span class="chip" data-detail="38–60 parts (high detail hero character with layered armor/hair strands/finger tufts/props, ~2,000 tokens)">Detailed (~2k tok)</span>
+                <span class="chip" data-detail="14–22 parts (compact stylized low-poly)">Compact (14–22)</span>
+                <span class="chip active" data-detail="22–38 parts (face, clothing, joints and accessories)">Balanced (22–38)</span>
+                <span class="chip" data-detail="38–60 parts (layered armor, expressive features, curved trim and props where present)">Detailed (38–60)</span>
               </div>
             </div>
 
@@ -713,6 +713,8 @@
     import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
     import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { NURBSCurve } from 'three/addons/curves/NURBSCurve.js';
+    import { NURBSSurface } from 'three/addons/curves/NURBSSurface.js';
 
     // =========================================================================
     //  BUILT-IN VOLUMETRIC CHARACTER PRESETS (Shows what the AI DSL can do!)
@@ -845,7 +847,7 @@
       previewMode: 'svg',
       // Shared
       inspectMode: 'prompt',
-      detailHint: '22–38 parts (rich stylized character with face, hair/hat, joints, clothing, accessories, ~1,100 tokens)',
+      detailHint: '22–38 parts (face, clothing, joints and accessories)',
       styleHint: 'Stylized Pixar / toy vinyl character with crisp proportions, smooth surfaces, and clean silhouettes',
       wireframe: false,
       autoRotate: false,
@@ -2554,6 +2556,21 @@ Output ONLY valid raw JSON (no markdown fences, no prose).`;
       return `You are a senior 3D character artist. Build a detailed, colored, volumetric model from the attached reference and preserve its measured silhouette. Target detail: ${state.detailHint}. Style: ${state.styleHint}.\n\n${buildAiPackagePrompt()}`;
     }
 
+    const GEOMETRY_TOOL_API = `Geometry tools you can call in JSON:
+- loft: {type:"loft", sections:[[y,cx,cz,halfWidth,halfDepth],...], segments?:32} — smooth connected body volumes.
+- sweep: {type:"sweep", path:[[x,y,z],...], radius:18, radii?:[...], segments?:48, radialSegments?:12} — Catmull-Rom tube.
+- nurbs_curve: {type:"nurbs_curve", controlPoints:[[x,y,z,w],...], degree?:3, radius:10, radii?:[...], segments?:48, radialSegments?:12} — weighted smooth tube; use 4–16 control points and positive weights (usually 1).
+- nurbs_surface: {type:"nurbs_surface", controlPoints:[[[x,y,z,w],...],...], degreeU?:3, degreeV?:3, segmentsU?:24, segmentsV?:16} — curved open surface patch; outer rows are U, inner points V, 4–8 points per direction, weights usually 1.
+- revolve: {type:"revolve", profile:[[radius,y],...], segments?:32} — round rotational volume.
+- extrude: {type:"extrude", outline:[[x,y],...], depth:40, bevel?:5} — beveled flat plate.
+- primitive: {type:"primitive", shape:"rounded_box", position:[x,y,z], scale:[width,height,depth]} — sphere, ellipsoid, box, rounded_box, capsule, cylinder, cone or torus.
+Use integer coordinates in 0–1000: X right, Y up from floor, Z toward front, X/Z center 500. Loft widths and depths are half-dimensions; primitive scale/size are full dimensions. Geometry points share the model coordinate system. parent groups parts; object.position offsets the whole object and its children. Keep parent offsets at [0,0,0] unless a real group transform is needed.
+
+Example NURBS curve:
+{"id":"antenna","parent":"root","role":"detail","material":"m0","geometry":{"type":"nurbs_curve","degree":3,"controlPoints":[[500,900,500,1],[520,940,500,1],[540,970,510,1],[535,995,520,1]],"radius":8,"segments":48}}
+Example NURBS surface patch:
+{"id":"chest_plate","parent":"root","role":"armor","material":"m0","geometry":{"type":"nurbs_surface","degreeU":3,"degreeV":3,"controlPoints":[[[420,620,550,1],[460,620,575,1],[500,620,585,1],[540,620,575,1]],[[420,680,550,1],[460,680,575,1],[500,680,585,1],[540,680,575,1]],[[420,740,550,1],[460,740,575,1],[500,740,585,1],[540,740,575,1]],[[420,800,550,1],[460,800,575,1],[500,800,585,1],[540,800,575,1]]],"segmentsU":24,"segmentsV":16}}`;
+
     const ENHANCED_MODEL_SPEC_TEXT = `Enhanced AI model JSON (vec3d.model.v1):
 {
   "schema": "vec3d.model.v1",
@@ -2564,7 +2581,9 @@ Output ONLY valid raw JSON (no markdown fences, no prose).`;
   ]
 }
 
-Geometry coordinates use integers from 0 to 1000 and are local to the object. Center X/Z is 500; local floor is Y=0. Optional object.position is a parent offset where [0,0,0] means no move; positive X/Y/Z moves right/up/front. Loft sections are [y, centerX, centerZ, halfWidth, halfDepth]. Supported geometry: loft, sweep, revolve, extrude, and primitive. Supported primitive shapes: sphere, ellipsoid, box, rounded_box, capsule, cylinder, cone, torus. Primitive scale/size values are full dimensions. mirrorX creates a symmetric pair.`;
+${GEOMETRY_TOOL_API}
+
+Quality: make major body masses continuous with loft/revolve; add details as shallow layers; use curves for continuous trim and tubing and NURBS patches for broad curved armor. Match the reference silhouette and palette; keep joins intentional and avoid floating/intersecting details, dense stacks of primitives, and unnecessary seams.`;
 
     function buildLegacyRefinePrompt() {
       const palStr = state.palette.length
@@ -3000,7 +3019,7 @@ ${man}`;
         return {
           id: `r${index}`, parent: 'body', view: view.id,
           material: materialByHex.get(region.color.toLowerCase()) || 'm0',
-          rect: [quantize((x - vx) / vw), quantize((y - vy) / vh), quantize(w / vw), quantize(h / vh)],
+          rect: [quantize(view.flipHorizontal ? 1 - (x + w - vx) / vw : (x - vx) / vw), quantize(1 - (y + h - vy) / vh), quantize(w / vw), quantize(h / vh)],
           area: quantize(region.areaPct / 100),
         };
       }).filter(Boolean);
@@ -3017,7 +3036,7 @@ ${man}`;
           occupiedVoxels: state.initialReconstruction?.occupiedVoxels || 0,
           crossSections: sections,
           symmetry: { axis: 'x', confidence: quantize(analysis.symmetry), mirrorX: analysis.symmetry >= 0.72 },
-          landmarks: Object.fromEntries(Object.entries(analysis.landmarks).map(([key, value]) => [key, Array.isArray(value) ? value.map(quantize) : quantize(value)])),
+          landmarks: Object.fromEntries(Object.entries(analysis.landmarks).map(([key, value]) => [key, Array.isArray(value) ? [quantize(value[0]), quantize(1 - value[1])] : quantize(1 - value)])),
         },
         materials,
         views,
@@ -3028,9 +3047,15 @@ ${man}`;
 
     function buildAiPackagePrompt(packageData = buildAiPackage()) {
       const notes = $('ai-notes').value.trim();
-      return `Refine the attached reference into a detailed colored 3D character. The package contains normalized silhouette contours, detected view crops, user-assigned view roles and directions, colors, local cross-sections and measurements from an initial visual hull. Use each view's role and angle exactly; views marked ignore should not constrain the model. Use the source image and labeled contact sheet for visual detail. A one-view depth is estimated and should be improved from the image. Target detail: ${state.detailHint}. Style: ${state.styleHint}.
+      return `Create or refine the attached reference into a polished, detailed colored 3D character. The package contains normalized silhouette contours, detected view crops, user-assigned view roles and directions, colors, local cross-sections and measurements from an initial visual hull. Use each view's role and angle exactly; views marked ignore should not constrain the model. Use the source image and labeled contact sheet for visual detail. A one-view depth is estimated and should be improved from the image. Target detail: ${state.detailHint}. Style: ${state.styleHint}.
 
-Return only compact JSON following this schema. Geometry coordinates are integers from 0 to 1000, local to their object. Model height is 1000. Y points up, X right, and Z toward the front. Use [500, 500, 500] for local X/Z center, with Y=0 at the local bottom. Optional object.position is an offset from its parent; [0,0,0] means no translation, positive values move right/up/front. Loft sections use [y, centerX, centerZ, halfWidth, halfDepth]. Primitive scale/size values are full dimensions. Use named parent-child objects. Use loft sections for large volumes, sweep paths for curved parts, revolve profiles for round parts, extruded outlines for plates, and primitives for small details. Reuse materials and use mirrorX for symmetric pairs.
+Return only compact JSON following this schema. Geometry coordinates use integers from 0 to 1000 in the shared model coordinate system; X/Z center is 500, Y=0 is the floor, and +Z is front. Loft sections use [y, centerX, centerZ, halfWidth, halfDepth]. Primitive scale/size values are full dimensions. Parent groups parts; object.position offsets the whole object and its children, so leave it at [0,0,0] unless you intentionally need a transform. Reuse materials and use mirrorX for symmetric pairs.
+
+${GEOMETRY_TOOL_API}
+
+Measurements use Y up. Contours and region rectangles [left,bottom,width,height] are normalized to each crop at 0–1000 with flips already applied. Cross-sections are [y,widthFraction,depthFraction,fillFraction] in thousandths. Multiply width and depth fractions by their respective model dimensions and divide by 2000 for half sizes. These are whole silhouette spans including separate limbs. Use mirrorX only once per symmetric subtree. Limit the model to 160 objects and 200000 triangles including mirrors.
+
+Build broad, connected forms first and use the measured silhouette as a hard guide. Use curves and NURBS where they improve the shape. Add detail in layered forms that actually touch or intersect their base surface; avoid floating pieces, mismatched left/right anatomy, boxy substitute geometry, and dense stacks of tiny primitives. Keep front features on +Z and model intentional back details on -Z. Use smooth lofts/NURBS for rounded armor instead of flat boxes where the reference is curved.
 
 {
   "schema": "vec3d.model.v1",
@@ -3136,6 +3161,32 @@ ${JSON.stringify(packageData)}`;
             if (!Array.isArray(geometry.radii) || !geometry.radii.length || geometry.radii.length > 256 || geometry.radii.some(value => !Number.isFinite(Number(value)))) throw new Error(`Sweep ${object.id} has an invalid radii profile.`);
             geometry.radii = geometry.radii.map(value => Math.max(1, Number(value)));
           }
+        } else if (geometry.type === 'nurbs_curve') {
+          if (!Array.isArray(geometry.controlPoints) || geometry.controlPoints.length < 3 || geometry.controlPoints.length > 32) throw new Error(`NURBS curve ${object.id} needs 3 to 32 control points.`);
+          geometry.controlPoints = geometry.controlPoints.map((point, pointIndex) => {
+            if (!Array.isArray(point) || ![3,4].includes(point.length) || point.some(value => !Number.isFinite(Number(value)))) throw new Error(`NURBS curve ${object.id} has an invalid control point at index ${pointIndex}.`);
+            return [Number(point[0]), Number(point[1]), Number(point[2]), Math.max(0.05, Math.min(20, Number(point[3] ?? 1)))];
+          });
+          geometry.degree = clamp(Math.round(Number(geometry.degree) || 3), 2, Math.min(5, geometry.controlPoints.length - 1));
+          geometry.radius = Math.max(1, Number(geometry.radius) || 12);
+          geometry.segments = clamp(Math.round(Number(geometry.segments) || 48), 12, 256);
+          geometry.radialSegments = clamp(Math.round(Number(geometry.radialSegments) || 12), 6, 24);
+          if (geometry.radii !== undefined) {
+            if (!Array.isArray(geometry.radii) || !geometry.radii.length || geometry.radii.length > 32 || geometry.radii.some(value => !Number.isFinite(Number(value)))) throw new Error(`NURBS curve ${object.id} has an invalid radii profile.`);
+            geometry.radii = geometry.radii.map(value => Math.max(1, Number(value)));
+          }
+        } else if (geometry.type === 'nurbs_surface') {
+          if (!Array.isArray(geometry.controlPoints) || geometry.controlPoints.length < 3 || geometry.controlPoints.length > 12) throw new Error(`NURBS surface ${object.id} needs 3 to 12 control-point rows.`);
+          const columnCount = geometry.controlPoints[0]?.length;
+          if (!Number.isInteger(columnCount) || columnCount < 3 || columnCount > 12 || geometry.controlPoints.some(row => !Array.isArray(row) || row.length !== columnCount)) throw new Error(`NURBS surface ${object.id} needs a rectangular 3 to 12 by 3 to 12 control-point grid.`);
+          geometry.controlPoints = geometry.controlPoints.map((row, rowIndex) => row.map((point, columnIndex) => {
+            if (!Array.isArray(point) || ![3,4].includes(point.length) || point.some(value => !Number.isFinite(Number(value)))) throw new Error(`NURBS surface ${object.id} has an invalid control point at [${rowIndex},${columnIndex}].`);
+            return [Number(point[0]), Number(point[1]), Number(point[2]), Math.max(0.05, Math.min(20, Number(point[3] ?? 1)))];
+          }));
+          geometry.degreeU = clamp(Math.round(Number(geometry.degreeU) || 3), 2, Math.min(5, geometry.controlPoints.length - 1));
+          geometry.degreeV = clamp(Math.round(Number(geometry.degreeV) || 3), 2, Math.min(5, columnCount - 1));
+          geometry.segmentsU = clamp(Math.round(Number(geometry.segmentsU) || 24), 8, 48);
+          geometry.segmentsV = clamp(Math.round(Number(geometry.segmentsV) || 16), 8, 48);
         } else if (geometry.type === 'revolve') {
           if (!Array.isArray(geometry.profile) || geometry.profile.length < 2 || geometry.profile.length > 160 || geometry.profile.some(point => !Array.isArray(point) || point.length < 2 || point.some(value => !Number.isFinite(Number(value))))) throw new Error(`Revolve ${object.id} needs a valid radius-height profile.`);
           geometry.profile = geometry.profile.map(point => [Math.max(0, Number(point[0])), Number(point[1])]);
@@ -3186,15 +3237,18 @@ ${JSON.stringify(packageData)}`;
         const c = (ring + 1) * radialSegments + next, d = ring * radialSegments + next;
         indices.push(a, b, c, a, c, d);
       }
+      const bottomRim = positions.length / 3;
+      const topRim = bottomRim + radialSegments;
+      const ringSize = radialSegments * 3;
+      positions.push(...positions.slice(0, ringSize), ...positions.slice(-ringSize));
       const bottomCenter = positions.length / 3;
       positions.push(coordinateToWorld(sections[0][1], unit), verticalToWorld(sections[0][0], unit), coordinateToWorld(sections[0][2], unit));
       const top = sections[sections.length - 1], topCenter = positions.length / 3;
       positions.push(coordinateToWorld(top[1], unit), verticalToWorld(top[0], unit), coordinateToWorld(top[2], unit));
       for (let i = 0; i < radialSegments; i++) {
         const next = (i + 1) % radialSegments;
-        indices.push(bottomCenter, next, i);
-        const ringStart = (sections.length - 1) * radialSegments;
-        indices.push(topCenter, ringStart + i, ringStart + next);
+        indices.push(bottomCenter, bottomRim + i, bottomRim + next);
+        indices.push(topCenter, topRim + next, topRim + i);
       }
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setIndex(indices);
@@ -3202,16 +3256,24 @@ ${JSON.stringify(packageData)}`;
       return geometry;
     }
 
-    function createSweepGeometry(spec, unit) {
-      const points = spec.path.map(point => new THREE.Vector3(coordinateToWorld(point[0], unit), verticalToWorld(point[1], unit), coordinateToWorld(point[2], unit)));
-      const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal');
-      const segments = clamp(Math.max(points.length * 10, Number(spec.segments) || 24), 12, 256);
-      const radialSegments = clamp(Number(spec.radialSegments) || 10, 6, 24);
+    function createClampedKnots(controlPointCount, degree) {
+      const interiorCount = controlPointCount - degree - 1;
+      const knots = Array(degree + 1).fill(0);
+      for (let i = 1; i <= interiorCount; i++) knots.push(i / (interiorCount + 1));
+      knots.push(...Array(degree + 1).fill(1));
+      return knots;
+    }
+
+    function createTubeAlongCurve(curve, spec, unit, defaults = {}) {
+      const segments = clamp(Math.round(Number(spec.segments) || defaults.segments || 24), 12, 256);
+      const radialSegments = clamp(Math.round(Number(spec.radialSegments) || defaults.radialSegments || 10), 6, 24);
+      if (!(curve.getLength() > 1e-7)) throw new Error('Curve needs distinct points.');
       const frames = curve.computeFrenetFrames(segments, false);
       const positions = [], indices = [];
       for (let i = 0; i <= segments; i++) {
         const t = i / segments, center = curve.getPointAt(t);
-        const profile = spec.radii?.length ? spec.radii : [Number(spec.radiusStart) || spec.radius, Number(spec.radiusEnd) || spec.radius];
+        const baseRadius = Number(spec.radius) || defaults.radius || 18;
+        const profile = spec.radii?.length ? spec.radii : [Number(spec.radiusStart) || baseRadius, Number(spec.radiusEnd) || baseRadius];
         const profilePosition = t * (profile.length - 1), profileStart = Math.floor(profilePosition), profileT = profilePosition - profileStart;
         const radius = (Number(profile[profileStart]) + (Number(profile[Math.min(profile.length - 1, profileStart + 1)]) - Number(profile[profileStart])) * profileT) * unit;
         for (let j = 0; j < radialSegments; j++) {
@@ -3251,9 +3313,53 @@ ${JSON.stringify(packageData)}`;
       return geometry;
     }
 
+    function createSweepGeometry(spec, unit) {
+      const points = spec.path.map(point => new THREE.Vector3(coordinateToWorld(point[0], unit), verticalToWorld(point[1], unit), coordinateToWorld(point[2], unit)));
+      return createTubeAlongCurve(new THREE.CatmullRomCurve3(points, false, 'centripetal'), spec, unit, { segments: Math.max(24, points.length * 10), radialSegments: 10, radius: 18 });
+    }
+
+    function createNurbsCurveGeometry(spec, unit) {
+      const degree = spec.degree;
+      const controlPoints = spec.controlPoints.map(point => new THREE.Vector4(coordinateToWorld(point[0], unit), verticalToWorld(point[1], unit), coordinateToWorld(point[2], unit), point[3]));
+      const curve = new NURBSCurve(degree, createClampedKnots(controlPoints.length, degree), controlPoints);
+      return createTubeAlongCurve(curve, spec, unit, { segments: 48, radialSegments: 12, radius: 12 });
+    }
+
+    function createNurbsSurfaceGeometry(spec, unit) {
+      const controlPoints = spec.controlPoints.map(row => row.map(point => new THREE.Vector4(coordinateToWorld(point[0], unit), verticalToWorld(point[1], unit), coordinateToWorld(point[2], unit), point[3])));
+      const surface = new NURBSSurface(
+        spec.degreeU,
+        spec.degreeV,
+        createClampedKnots(controlPoints.length, spec.degreeU),
+        createClampedKnots(controlPoints[0].length, spec.degreeV),
+        controlPoints,
+      );
+      const uSegments = spec.segmentsU, vSegments = spec.segmentsV;
+      const positions = [], indices = [];
+      const point = new THREE.Vector3();
+      for (let uIndex = 0; uIndex <= uSegments; uIndex++) {
+        const u = uIndex / uSegments;
+        for (let vIndex = 0; vIndex <= vSegments; vIndex++) {
+          surface.getPoint(u, vIndex / vSegments, point);
+          positions.push(point.x, point.y, point.z);
+        }
+      }
+      const rowLength = vSegments + 1;
+      for (let uIndex = 0; uIndex < uSegments; uIndex++) for (let vIndex = 0; vIndex < vSegments; vIndex++) {
+        const a = uIndex * rowLength + vIndex, b = a + rowLength, c = b + 1, d = a + 1;
+        indices.push(a, b, c, a, c, d);
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setIndex(indices);
+      geometry.computeVertexNormals();
+      return geometry;
+    }
+
     function createEnhancedGeometry(spec, unit) {
       if (spec.type === 'loft') return { geometry: createLoftGeometry(spec, unit) };
       if (spec.type === 'sweep') return { geometry: createSweepGeometry(spec, unit) };
+      if (spec.type === 'nurbs_curve') return { geometry: createNurbsCurveGeometry(spec, unit) };
+      if (spec.type === 'nurbs_surface') return { geometry: createNurbsSurfaceGeometry(spec, unit) };
       if (spec.type === 'revolve') {
         const points = spec.profile.map(([radius, y]) => new THREE.Vector2(radius * unit, y * unit));
         return { geometry: new THREE.LatheGeometry(points, clamp(Number(spec.segments) || 32, 12, 64)) };
@@ -3296,6 +3402,11 @@ ${JSON.stringify(packageData)}`;
         geometry = new THREE.TorusGeometry(Math.max(1, Number(spec.radius ?? spec.r ?? 50)) * unit, Math.max(1, Number(spec.tube ?? 10)) * unit, 12, 32);
       }
       if (!geometry) throw new Error(`Could not build primitive shape ${shape}.`);
+      if ((spec.scale || spec.size) && ['cylinder','cone','capsule','torus'].includes(shape)) {
+        geometry.computeBoundingBox();
+        const size = geometry.boundingBox.getSize(new THREE.Vector3()).toArray();
+        scale = baseDims.map((dimension, axis) => dimension / Math.max(size[axis], 1e-9));
+      }
       return { geometry, position, scale };
     }
 
@@ -3341,17 +3452,18 @@ ${JSON.stringify(packageData)}`;
         if (!childMap.has(parent)) childMap.set(parent, []);
         childMap.get(parent).push(object);
       });
-      const makeNode = object => {
+      const makeNode = (object, copies = 1) => {
+        if (object.mirrorX) copies *= 2;
         const group = new THREE.Group(); group.name = object.id;
         if (object.position) group.position.set(Number(object.position[0]) * unit, Number(object.position[1]) * unit, Number(object.position[2]) * unit);
         const built = createEnhancedGeometry(object.geometry, unit);
         const materialSpec = model.materials[object.material] || { color: '#94a3b8', roughness: 0.58, metalness: 0.08, opacity: 1 };
         const material = new THREE.MeshStandardMaterial({ color: materialSpec.color, roughness: materialSpec.roughness, metalness: materialSpec.metalness, transparent: materialSpec.opacity < 1, opacity: materialSpec.opacity, side: THREE.DoubleSide, wireframe: state.wireframe });
         const geometry = cleanCompiledGeometry(built.geometry);
-        triangleBudget += geometry.index ? geometry.index.count / 3 : geometry.attributes.position.count / 3;
+        triangleBudget += copies * (geometry.index ? geometry.index.count : geometry.attributes.position.count) / 3;
         if (triangleBudget > 200000) {
           geometry.dispose(); material.dispose();
-          throw new Error('The generated model exceeds 200,000 source triangles. Ask the AI for fewer sections and simpler details.');
+          throw new Error('The model exceeds 200,000 triangles including mirrors. Reduce segments or nested mirrors.');
         }
         const mesh = new THREE.Mesh(geometry, material);
         if (built.position) mesh.position.set(...built.position);
@@ -3359,7 +3471,7 @@ ${JSON.stringify(packageData)}`;
         mesh.name = object.id; mesh.castShadow = true; mesh.receiveShadow = true;
         mesh.userData.partId = object.id; mesh.userData.role = object.role;
         group.add(mesh); meshById.set(object.id, mesh);
-        for (const child of childMap.get(object.id) || []) group.add(makeNode(child));
+        for (const child of childMap.get(object.id) || []) group.add(makeNode(child, copies));
         if (!object.mirrorX) return group;
         const mirroredPair = new THREE.Group(); mirroredPair.name = `${object.id}_mirror_pair`;
         mirroredPair.add(group);
@@ -3422,8 +3534,6 @@ ${JSON.stringify(packageData)}`;
         if (!Number.isFinite(minX) || maxX - minX < 1e-7 || maxY - minY < 1e-7) return { id: view.id, iou: 0 };
         const [dx, dy, dw, dh] = view.normalizedBounds;
         const pixelsPerUnit = dh / (maxY - minY), centerX = (minX + maxX) * 0.5;
-        const totalTriangles = projectedMeshes.reduce((sum, entry) => sum + (entry.geometry.index ? entry.geometry.index.count : entry.count) / 3, 0);
-        const triangleStep = Math.max(1, Math.ceil(totalTriangles / 120000));
         const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 320;
         const context = canvas.getContext('2d', { willReadFrequently: true });
         context.fillStyle = '#fff'; context.beginPath();
@@ -3431,7 +3541,7 @@ ${JSON.stringify(packageData)}`;
           const indices = entry.geometry.index?.array;
           const triangleCount = indices ? Math.floor(indices.length / 3) : Math.floor(entry.count / 3);
           const indexAt = offset => indices ? indices[offset] : offset;
-          for (let tri = 0; tri < triangleCount; tri += triangleStep) {
+          for (let tri = 0; tri < triangleCount; tri++) {
             let ia = indexAt(tri * 3), ib = indexAt(tri * 3 + 1), ic = indexAt(tri * 3 + 2);
             const mapX = index => dx + dw * 0.5 + (entry.projected[index * 2] - centerX) * pixelsPerUnit;
             const mapY = index => dy + (1 - (entry.projected[index * 2 + 1] - minY) / (maxY - minY)) * dh;
@@ -3462,7 +3572,7 @@ ${JSON.stringify(packageData)}`;
       card.hidden = !quality;
       if (!quality) return;
       $('quality-score').textContent = quality.score === null ? 'No reference' : `${quality.score}% silhouette IoU`;
-      const views = quality.viewScores.map((view, index) => `V${index + 1} ${Math.round(view.iou * 100)}%`).join(' · ');
+      const views = quality.viewScores.map(view => `${view.id.replace(/^view_/, 'V')} ${Math.round(view.iou * 100)}%`).join(' · ');
       $('quality-summary').textContent = `${quality.viewScores.length ? `Reference overlap: ${views}. ` : ''}Model height ${quality.height} units; ${quality.objectCount} objects.`;
       $('quality-warnings').textContent = quality.warnings.length ? `Checks: ${quality.warnings.join(' ')}` : 'Geometry and reference silhouette checks passed.';
     }
